@@ -1,0 +1,20 @@
+barcode-rs
+Copyright 2026 dobbo-ca
+
+This crate is an independent implementation written from the symbology standards
+(ISO/IEC 16022 Data Matrix, ISO/IEC 18004 QR Code, ISO/IEC 15438 PDF417,
+ISO/IEC 15417 Code 128, ISO/IEC 16390 Interleaved 2 of 5). Its authors also read
+the following projects as reference while writing it; no source file was copied,
+and they are credited because the detection and binarization methods follow
+their published designs (src/binarize.rs follows the local-threshold idea of
+ZXing's HybridBinarizer):
+
+--------------------------------------------------------------------------------
+ZXing ("Zebra Crossing"), https://github.com/zxing/zxing
+Copyright (C) 2007-2026 ZXing authors
+Licensed under the Apache License, Version 2.0.
+
+--------------------------------------------------------------------------------
+rxing, https://github.com/rxing-core/rxing (a Rust port of ZXing)
+Copyright the rxing contributors
+Licensed under the Apache License, Version 2.0.

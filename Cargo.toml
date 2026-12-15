@@ -1,0 +1,11 @@
+[package]
+name = "barcode"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+license = "Apache-2.0"
+description = "Barcode decoder in safe Rust: Data Matrix, QR, PDF417, Code 128 and Interleaved 2 of 5."
+repository = "https://github.com/dobbo-ca/barcode-rs"
+publish = false
+
+[dependencies]
