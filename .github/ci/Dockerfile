@@ -19,11 +19,11 @@ RUN --mount=type=cache,id=barcode-target,target=/src/target \
 RUN --mount=type=cache,id=barcode-target,target=/src/target \
     cargo clippy --locked --all-targets --target aarch64-unknown-linux-gnu -- -D warnings
 RUN --mount=type=cache,id=barcode-target,target=/src/target \
-    cargo test --locked
+    cargo test --locked -- --show-output
 RUN --mount=type=cache,id=barcode-target,target=/src/target \
     cargo build --locked --release --target aarch64-unknown-linux-gnu
 
 # The arm64 job builds this stage on a native arm64 runner.
 FROM src AS arm64
 RUN --mount=type=cache,id=barcode-arm64-target,target=/src/target \
-    cargo test --locked
+    cargo test --locked -- --show-output
