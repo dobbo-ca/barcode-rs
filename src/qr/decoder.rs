@@ -52,7 +52,7 @@ fn decode_modules(grid: &BitMatrix<'_>, mirror: bool) -> Option<Message> {
     for x in dim - 8..dim {
         f2 = push(f2, x, 8);
     }
-    let (level, mask) = version::decode_format(f1, f2)?;
+    let Some((level, mask)) = version::decode_format(f1, f2) else { println!("  dbg format fail {f1:04x} {f2:04x} mirror={mirror}"); return None; }; // DEBUG
 
     let number = (dim - 17) / 4;
     let version = if number <= 6 {
@@ -106,8 +106,8 @@ fn decode_modules(grid: &BitMatrix<'_>, mirror: bool) -> Option<Message> {
         return None;
     }
 
-    let data = correct(&codewords[..total], &version, level)?;
-    parse(&data.0[..data.1], version.number)
+    let Some(data) = correct(&codewords[..total], &version, level) else { println!("  dbg rs fail v{} l{level} m{mask} mirror={mirror}", version.number); return None; }; // DEBUG
+    let r = parse(&data.0[..data.1], version.number); if r.is_none() { println!("  dbg parse fail"); } r // DEBUG
 }
 
 /// Data mask condition for row `i`, column `j`.

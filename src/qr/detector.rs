@@ -91,6 +91,7 @@ pub(super) struct Finders {
     list: [Finder; MAX_FINDERS],
     len: usize,
 }
+impl Finders { pub(super) fn len(&self) -> usize { for e in &self.list[..self.len.min(12)] { println!("  dbg f {:.0},{:.0} s{:.1} c{}", e.p.x, e.p.y, e.size, e.count); } self.len } } // DEBUG
 
 /// Scans every other row for dark-light-dark-light-dark runs in ratio 1:1:3:1:1 and keeps the
 /// centres that also cross-check vertically, horizontally and diagonally.
@@ -737,7 +738,7 @@ pub(super) fn detect<'a>(
         3 => dim -= 2,
         _ => {}
     }
-    let Some(version) = usize::try_from(dim - 17)
+    println!("  dbg ms {ms} dim {dim}"); // DEBUG let Some(version) = usize::try_from(dim - 17)
         .ok()
         .and_then(|d| Version::get(d / 4))
     else {
@@ -761,6 +762,7 @@ pub(super) fn detect<'a>(
             .find_map(|f| find_alignment(img, ms, est, f));
     }
 
+    println!("  dbg align {align:?}"); // DEBUG
     let m = dimf - 3.5;
     let (src_br, dst_br) = match align {
         Some(a) => (
