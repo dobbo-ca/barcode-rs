@@ -142,13 +142,19 @@ fn eci(bits: &mut Bits<'_>) -> Option<u32> {
         1..=127 => Some(c1 - 1),
         128..=191 => {
             let c2 = u32::from(bits.read(8)?);
-            Some((c1 - 128) * 254 + 127 + c2 - 1).filter(|_| (1..255).contains(&c2))
+            if !(1..255).contains(&c2) {
+                return None;
+            }
+            Some((c1 - 128) * 254 + 127 + c2 - 1)
         }
         192..=207 => {
             let c2 = u32::from(bits.read(8)?);
             let c3 = u32::from(bits.read(8)?);
-            let eci = (c1 - 192) * 64516 + 16383 + (c2.max(1) - 1) * 254 + c3.max(1) - 1;
-            Some(eci).filter(|&e| (1..255).contains(&c2) && (1..255).contains(&c3) && e <= 999_999)
+            if !(1..255).contains(&c2) || !(1..255).contains(&c3) {
+                return None;
+            }
+            let eci = (c1 - 192) * 64516 + 16383 + (c2 - 1) * 254 + c3 - 1;
+            (eci <= 999_999).then_some(eci)
         }
         _ => None,
     }
