@@ -25,27 +25,51 @@ pub(crate) fn decode(
     if cancel.load(Ordering::Relaxed) {
         return Err(Error::Cancelled);
     }
-    // The fast path for a lone upright symbol first, then the general detector.
-    for pure in [true, false] {
-        let found = if pure {
-            detector::detect_pure(bits, budget, cancel)?
-        } else {
-            detector::detect(bits, budget, cancel)?
-        };
-        let Some(found) = found else {
+    // The fast path for a lone upright symbol first.
+    if let Some(found) = detector::detect_pure(bits, budget, cancel)? {
+        if let Some(d) = decode_grid(&found.grid, budget)? {
+            push(out, d, found.corners);
+            return Ok(());
+        }
+    }
+    let Some(found) = detector::detect(bits, budget, cancel)? else {
+        return Ok(());
+    };
+    if let Some(d) = decode_grid(&found.grid, budget)? {
+        push(out, d, found.corners);
+        return Ok(());
+    }
+    // The corners of a photographed symbol are often off by a fraction of a module: retry with
+    // each corner moved half a module up, down, left and right.
+    let (cols, rows) = (found.grid.width(), found.grid.height());
+    let [tl, tr, ..] = found.corners;
+    let module = ((tr.x - tl.x).hypot(tr.y - tl.y) / cols as f32).max(1.0);
+    for k in 0..16 {
+        if cancel.load(Ordering::Relaxed) {
+            return Err(Error::Cancelled);
+        }
+        let mut corners = found.corners;
+        let (dx, dy) = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)][k % 4];
+        corners[k / 4].x += dx * module / 2.0;
+        corners[k / 4].y += dy * module / 2.0;
+        let Some(grid) = detector::sample_grid(bits, budget, cols, rows, corners)? else {
             continue;
         };
-        if let Some(d) = decode_grid(&found.grid, budget)? {
-            out.push(Barcode {
-                symbology: Symbology::DataMatrix,
-                text: d.text,
-                bytes: d.bytes,
-                corners: found.corners.map(|p| (p.x, p.y)),
-            });
+        if let Some(d) = decode_grid(&grid, budget)? {
+            push(out, d, corners);
             return Ok(());
         }
     }
     Ok(())
+}
+
+fn push(out: &mut Vec<Barcode>, d: Decoded, corners: [detector::Point; 4]) {
+    out.push(Barcode {
+        symbology: Symbology::DataMatrix,
+        text: d.text,
+        bytes: d.bytes,
+        corners: corners.map(|p| (p.x, p.y)),
+    });
 }
 
 /// One symbol size (ISO/IEC 16022 Table 7, ISO/IEC 21471 Table 7).
