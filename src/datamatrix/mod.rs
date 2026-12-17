@@ -487,3 +487,68 @@ mod tests {
         assert!(decode_grid(&g, &b).unwrap().is_none());
     }
 }
+
+#[cfg(test)]
+mod debug_tmp {
+    use super::*;
+
+    #[test]
+    fn debug_blackbox() {
+        for name in [
+            "datamatrix-3/abcd-64x8.png",
+            "datamatrix-3/abcd-64x20.png",
+            "datamatrix-1/C40.png",
+            "datamatrix-2/03.png",
+            "datamatrix-2/11.png",
+        ] {
+            let path = format!("{}/tests/data/zxing/{name}", env!("CARGO_MANIFEST_DIR"));
+            let data = std::fs::read(&path).unwrap();
+            let cancel = AtomicBool::new(false);
+            let (info, px) = png::decode(
+                &data,
+                png::Format::Eight,
+                &png::Options::default(),
+                &png::Limits::default(),
+                &cancel,
+            )
+            .unwrap();
+            let (w, h) = (info.header.width as usize, info.header.height as usize);
+            let ch = px.len() / (w * h);
+            let luma: Vec<u8> = px.chunks_exact(ch).map(|p| p[0]).collect();
+            let limits = crate::Limits::default();
+            let img = Luma::new(&luma, w, h, w, &limits).unwrap();
+            let b = Budget::new(1 << 28);
+            let bits = crate::binarize::binarize(&img, &b, &cancel).unwrap();
+            println!("== {name} {w}x{h} ch {ch}");
+            if w <= 160 {
+                for y in 0..h {
+                    let s: String = (0..w)
+                        .map(|x| if bits.get(x, y) { '#' } else { '.' })
+                        .collect();
+                    println!("{s}");
+                }
+            }
+            let found = detector::detect(&bits, &b, &cancel).unwrap();
+            let Some(f) = found else {
+                println!("not found");
+                continue;
+            };
+            println!(
+                "corners {:?} grid {}x{}",
+                f.corners,
+                f.grid.width(),
+                f.grid.height()
+            );
+            for y in 0..f.grid.height() {
+                let s: String = (0..f.grid.width())
+                    .map(|x| if f.grid.get(x, y) { '#' } else { '.' })
+                    .collect();
+                println!("{s}");
+            }
+            println!(
+                "decoded {:?}",
+                decode_grid(&f.grid, &b).unwrap().map(|d| d.text)
+            );
+        }
+    }
+}
