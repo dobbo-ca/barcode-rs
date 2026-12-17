@@ -237,7 +237,8 @@ mod tests {
         let mut runs = [0u32; 9];
         let n = to_runs(&px, &mut runs).unwrap();
         assert_eq!(&runs[..n], &[2, 2, 1, 1, 2]);
-        assert_eq!(to_runs(&[128; 8], &mut runs), None);
+        // A flat line is one light run.
+        assert_eq!(to_runs(&[128; 8], &mut runs), Some(1));
     }
 
     /// Renders an upside-down symbol (2 pixels per module) as an image of identical rows.
