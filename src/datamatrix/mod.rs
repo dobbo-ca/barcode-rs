@@ -26,11 +26,11 @@ pub(crate) fn decode(
         return Err(Error::Cancelled);
     }
     // The fast path for a lone upright symbol first.
-    if let Some(found) = detector::detect_pure(bits, budget, cancel)? {
-        if let Some(d) = decode_grid(&found.grid, budget)? {
-            push(out, d, found.corners);
-            return Ok(());
-        }
+    if let Some(found) = detector::detect_pure(bits, budget, cancel)?
+        && let Some(d) = decode_grid(&found.grid, budget)?
+    {
+        push(out, d, found.corners);
+        return Ok(());
     }
     let Some(found) = detector::detect(bits, budget, cancel)? else {
         return Ok(());
