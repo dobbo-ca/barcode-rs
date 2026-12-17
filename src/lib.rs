@@ -34,11 +34,17 @@
 mod binarize;
 mod bitmatrix;
 mod budget;
+mod datamatrix;
+mod decode;
 mod error;
 mod image;
 mod limits;
+mod oned;
+mod pdf417;
+mod qr;
 mod reed_solomon;
 
+pub use decode::{Barcode, Symbology, decode};
 pub use error::Error;
 pub use image::Luma;
 pub use limits::Limits;

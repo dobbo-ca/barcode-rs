@@ -1,8 +1,12 @@
 # CI image: every check runs in a stage of this file, built by BuildKit on the GitHub-hosted runner.
-# The crate has no dependencies, so there is no `cargo fetch` layer.
+# The only dependency is the dev-dependency png-rs (public git), fetched before the source is copied.
 FROM rust:1.99.1-bookworm AS toolchain
 RUN rustup component add rustfmt clippy && rustup target add aarch64-unknown-linux-gnu
 WORKDIR /src
+
+COPY Cargo.toml Cargo.lock ./
+RUN mkdir src && touch src/lib.rs && cargo fetch --locked && rm -rf src
+ENV CARGO_NET_OFFLINE=true
 
 FROM toolchain AS src
 COPY . .

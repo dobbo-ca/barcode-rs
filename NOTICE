@@ -18,3 +18,8 @@ Licensed under the Apache License, Version 2.0.
 rxing, https://github.com/rxing-core/rxing (a Rust port of ZXing)
 Copyright the rxing contributors
 Licensed under the Apache License, Version 2.0.
+
+--------------------------------------------------------------------------------
+Test images in tests/data/zxing/ are copied unchanged from ZXing
+(https://github.com/zxing/zxing, commit d3aa750c63418a6048030950834daa269cc47a91).
+Copyright (C) 2007-2026 ZXing authors. Licensed under the Apache License, Version 2.0.
