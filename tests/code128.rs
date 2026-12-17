@@ -1,7 +1,7 @@
 mod common;
 
 /// Raise the minimum when the decoder gets better; it never goes down.
-const MIN_PASSED: usize = 47;
+const MIN_PASSED: usize = 48;
 
 #[test]
 fn zxing_blackbox() {

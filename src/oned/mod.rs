@@ -3,8 +3,8 @@
 //! Each scan line is thresholded on its own (histogram valley, as ZXing's global histogram
 //! binarizer does per row) into run lengths: light, dark, light, ..., light. A row decoder reads
 //! the runs left to right; when that reads nothing the line is taken from the shared binarizer
-//! instead. The scanner feeds each line in both directions, rows first and
-//! columns when the rows read nothing.
+//! instead. The scanner feeds each line in both directions, rows first and columns when the rows
+//! read nothing.
 
 mod code128;
 mod itf;
