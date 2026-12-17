@@ -681,11 +681,7 @@ fn merge(
 }
 
 fn barcode_metadata(left: Option<&mut Column<'_>>, right: Option<&mut Column<'_>>) -> Option<Meta> {
-    let l = match left {
-        Some(c) => c.metadata(),
-        None => None,
-    };
-    let Some(l) = l else {
+    let Some(l) = left.and_then(|c| c.metadata()) else {
         return right.and_then(|c| c.metadata());
     };
     let Some(r) = right.and_then(|c| c.metadata()) else {
@@ -955,7 +951,6 @@ fn decoder_result(
     let rows = det.meta.rows() as usize;
     let cols = det.column_count();
     let width = cols + 2;
-    let cells = rows * width;
 
     // Every (cell, value) vote; one more for the length descriptor below.
     let votes_len = det
