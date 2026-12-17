@@ -169,8 +169,8 @@ fn triple(bits: &mut Bits<'_>) -> Option<[u8; 3]> {
     Some([(v / 1600) as u8, (v / 40 % 40) as u8, (v % 40) as u8])
 }
 
-const C40_BASIC: &[u8; 40] = b"***0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-const TEXT_BASIC: &[u8; 40] = b"***0123456789abcdefghijklmnopqrstuvwxyz";
+const C40_BASIC: &[u8; 40] = b"*** 0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+const TEXT_BASIC: &[u8; 40] = b"*** 0123456789abcdefghijklmnopqrstuvwxyz";
 const SHIFT2: &[u8; 27] = b"!\"#$%&'()*+,-./:;<=>?@[\\]^_";
 const TEXT_SHIFT3: &[u8; 32] = b"`ABCDEFGHIJKLMNOPQRSTUVWXYZ{|}~\x7f";
 
