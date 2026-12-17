@@ -40,18 +40,19 @@ pub(crate) fn decode(
         return Ok(());
     }
     // The corners of a photographed symbol are often off by a fraction of a module: retry with
-    // each corner moved half a module up, down, left and right.
+    // each corner moved by a half, a quarter or a whole module up, down, left and right.
     let (cols, rows) = (found.grid.width(), found.grid.height());
     let [tl, tr, ..] = found.corners;
     let module = ((tr.x - tl.x).hypot(tr.y - tl.y) / cols as f32).max(1.0);
-    for k in 0..16 {
+    for k in 0..48 {
         if cancel.load(Ordering::Relaxed) {
             return Err(Error::Cancelled);
         }
         let mut corners = found.corners;
         let (dx, dy) = [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)][k % 4];
-        corners[k / 4].x += dx * module / 2.0;
-        corners[k / 4].y += dy * module / 2.0;
+        let step = [0.5, 0.25, 1.0][k / 16] * module;
+        corners[k / 4 % 4].x += dx * step;
+        corners[k / 4 % 4].y += dy * step;
         let Some(grid) = detector::sample_grid(bits, budget, cols, rows, corners)? else {
             continue;
         };
