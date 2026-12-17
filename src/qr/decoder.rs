@@ -112,14 +112,14 @@ fn decode_modules(grid: &BitMatrix<'_>, mirror: bool) -> Option<Message> {
 /// Data mask condition for row `i`, column `j`.
 pub(super) fn masked(mask: u8, i: usize, j: usize) -> bool {
     match mask {
-        0 => (i + j) % 2 == 0,
-        1 => i % 2 == 0,
-        2 => j % 3 == 0,
-        3 => (i + j) % 3 == 0,
-        4 => (i / 2 + j / 3) % 2 == 0,
-        5 => (i * j) % 6 == 0,
+        0 => (i + j).is_multiple_of(2),
+        1 => i.is_multiple_of(2),
+        2 => j.is_multiple_of(3),
+        3 => (i + j).is_multiple_of(3),
+        4 => (i / 2 + j / 3).is_multiple_of(2),
+        5 => (i * j).is_multiple_of(6),
         6 => (i * j) % 6 < 3,
-        _ => (i + j + (i * j) % 3) % 2 == 0,
+        _ => (i + j + (i * j) % 3).is_multiple_of(2),
     }
 }
 
@@ -434,10 +434,10 @@ mod tests {
     /// Packs (value, bit count) pairs into bytes, padded with zero bits.
     fn pack(fields: &[(u32, usize)]) -> Vec<u8> {
         let mut out = Vec::new();
-        let mut n = 0;
+        let mut n = 0usize;
         for &(v, len) in fields {
             for i in (0..len).rev() {
-                if n % 8 == 0 {
+                if n.is_multiple_of(8) {
                     out.push(0);
                 }
                 let last = out.len() - 1;
