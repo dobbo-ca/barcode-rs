@@ -47,6 +47,89 @@ fn round(v: f32) -> i64 {
     (v + if v < 0.0 { -0.5 } else { 0.5 }) as i64
 }
 
+/// A symbol alone and upright on a light background (zxing-cpp `DetectPure`): the bounding box
+/// of the dark pixels must have a solid left and bottom edge, and the module counts come from the
+/// transitions along the right and top edges. Works down to one pixel per module.
+pub(super) fn detect_pure<'a>(
+    bits: &BitMatrix<'_>,
+    budget: &'a Budget,
+    cancel: &AtomicBool,
+) -> Result<Option<Found<'a>>, Error> {
+    let (w, h) = (bits.width(), bits.height());
+    let (mut left, mut top, mut right, mut bottom) = (w, h, 0, 0);
+    for y in 0..h {
+        check(cancel)?;
+        for x in 0..w {
+            if bits.get(x, y) {
+                left = left.min(x);
+                right = right.max(x);
+                top = top.min(y);
+                bottom = bottom.max(y);
+            }
+        }
+    }
+    if right < left + 7 || bottom < top + 7 {
+        return Ok(None);
+    }
+    let edges = |pixels: &mut dyn Iterator<Item = (usize, usize)>| {
+        let mut last = None;
+        let mut n = 0usize;
+        for (x, y) in pixels {
+            let v = bits.get(x, y);
+            if last.is_some_and(|l| l != v) {
+                n += 1;
+            }
+            last = Some(v);
+        }
+        n
+    };
+    if edges(&mut (top..=bottom).map(|y| (left, y))) != 0
+        || edges(&mut (left..=right).map(|x| (x, bottom))) != 0
+    {
+        return Ok(None);
+    }
+    let dim_r = edges(&mut (top..=bottom).rev().map(|y| (right, y))) + 1;
+    let dim_t = edges(&mut (left..=right).rev().map(|x| (x, top))) + 1;
+    if super::version_for(dim_r, dim_t).is_none() {
+        return Ok(None);
+    }
+    let (width, height) = ((right - left + 1) as f32, (bottom - top + 1) as f32);
+    let (mod_x, mod_y) = (width / dim_t as f32, height / dim_r as f32);
+    let module = (mod_x + mod_y) / 2.0;
+    if (mod_x - mod_y).abs() > 1.0 {
+        return Ok(None);
+    }
+    let at = |x: usize, y: usize| {
+        (
+            left as f32 + mod_x / 2.0 + x as f32 * module,
+            top as f32 + mod_y / 2.0 + y as f32 * module,
+        )
+    };
+    let (lx, ly) = at(dim_t - 1, dim_r - 1);
+    if lx >= w as f32 || ly >= h as f32 {
+        return Ok(None);
+    }
+    let mut grid = BitMatrix::new(budget, dim_t, dim_r)?;
+    for y in 0..dim_r {
+        for x in 0..dim_t {
+            let (px, py) = at(x, y);
+            if bits.get(px as usize, py as usize) {
+                grid.set(x, y);
+            }
+        }
+    }
+    let (l, t, r, b) = (
+        left as f32,
+        top as f32,
+        right as f32 + 1.0,
+        bottom as f32 + 1.0,
+    );
+    Ok(Some(Found {
+        grid,
+        corners: [pt(l, t), pt(r, t), pt(r, b), pt(l, b)],
+    }))
+}
+
 /// `Ok(None)` when no symbol is found.
 pub(super) fn detect<'a>(
     bits: &BitMatrix<'_>,
