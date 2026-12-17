@@ -25,7 +25,6 @@ pub(crate) fn decode(
     };
     let mut finders = detector::find_finders(&img, cancel)?;
     let (triples, n) = detector::rank_triples(&mut finders, cancel)?;
-    println!("dbg finders {} triples {n}", finders.len()); // DEBUG
     // Finder patterns of the symbols already decoded: a triple that reuses one is skipped.
     let mut used = [Finder::default(); 3 * MAX_TRIPLES];
     let mut nused = 0;
@@ -41,14 +40,20 @@ pub(crate) fn decode(
         if taken {
             continue;
         }
-        println!(
-            " dbg triple {:?}",
-            triple.map(|f| (f.p.x as i32, f.p.y as i32, (f.size * 10.0) as i32))
-        ); // DEBUG
-        let Some(found) = detector::detect(&img, budget, triple.map(|f| f.p))? else {
+        let centres = triple.map(|f| f.p);
+        let Some(mut found) = detector::detect(&img, budget, centres, true)? else {
             continue;
         };
-        let Some(msg) = decoder::decode_grid(&found.grid) else {
+        let mut msg = decoder::decode_grid(&found.grid);
+        // A wrong alignment pattern bends the grid: retry from the finders alone.
+        if msg.is_none()
+            && found.aligned
+            && let Some(f) = detector::detect(&img, budget, centres, false)?
+        {
+            msg = decoder::decode_grid(&f.grid);
+            found = f;
+        }
+        let Some(msg) = msg else {
             continue;
         };
         out.push(Barcode {

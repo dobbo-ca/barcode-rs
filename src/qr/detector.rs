@@ -91,17 +91,6 @@ pub(super) struct Finders {
     list: [Finder; MAX_FINDERS],
     len: usize,
 }
-impl Finders {
-    pub(super) fn len(&self) -> usize {
-        for e in &self.list[..self.len.min(12)] {
-            println!(
-                "  dbg f {:.0},{:.0} s{:.1} c{}",
-                e.p.x, e.p.y, e.size, e.count
-            );
-        }
-        self.len
-    }
-} // DEBUG
 
 /// Scans every other row for dark-light-dark-light-dark runs in ratio 1:1:3:1:1 and keeps the
 /// centres that also cross-check vertically, horizontally and diagonally.
@@ -721,14 +710,18 @@ pub(super) struct Detected<'a> {
     pub grid: BitMatrix<'a>,
     /// Top-left, top-right, bottom-right, bottom-left of the symbol in image pixels.
     pub corners: [(f32, f32); 4],
+    /// Whether the grid was fitted to an alignment pattern.
+    pub aligned: bool,
 }
 
 /// Samples the module grid of the symbol whose finder centres are `p`. `None` if the geometry
-/// does not give a QR Code grid.
+/// does not give a QR Code grid. With `use_align` false the bottom-right corner comes from the
+/// three finders alone.
 pub(super) fn detect<'a>(
     img: &Image<'_>,
     budget: &'a Budget,
     p: [Point; 3],
+    use_align: bool,
 ) -> Result<Option<Detected<'a>>, Error> {
     let (bl, tl, tr) = order(p);
     let ms = (module_size_one_way(img, tl, tr) + module_size_one_way(img, tl, bl)) / 2.0;
@@ -748,7 +741,6 @@ pub(super) fn detect<'a>(
         3 => dim -= 2,
         _ => {}
     }
-    println!("  dbg ms {ms} dim {dim}"); // DEBUG
     let Some(version) = usize::try_from(dim - 17)
         .ok()
         .and_then(|d| Version::get(d / 4))
@@ -758,7 +750,7 @@ pub(super) fn detect<'a>(
     let dimf = dim as f32;
 
     let mut align = None;
-    if !version.align.is_empty() {
+    if use_align && !version.align.is_empty() {
         let br = Point {
             x: tr.x - tl.x + bl.x,
             y: tr.y - tl.y + bl.y,
@@ -773,7 +765,6 @@ pub(super) fn detect<'a>(
             .find_map(|f| find_alignment(img, ms, est, f));
     }
 
-    println!("  dbg align {align:?}"); // DEBUG
     let m = dimf - 3.5;
     let (src_br, dst_br) = match align {
         Some(a) => (
@@ -828,7 +819,11 @@ pub(super) fn detect<'a>(
         corner(dimf, dimf),
         corner(0.0, dimf),
     ];
-    Ok(Some(Detected { grid, corners }))
+    Ok(Some(Detected {
+        grid,
+        corners,
+        aligned: align.is_some(),
+    }))
 }
 
 #[cfg(test)]
