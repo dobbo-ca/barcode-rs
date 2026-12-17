@@ -520,4 +520,42 @@ mod tests {
         let g = grid(&b, v, &[1, 2, 3, 4, 5, 6, 7, 8]);
         assert!(decode_grid(&g, &b).unwrap().is_none());
     }
+
+    #[test]
+    fn noise_and_cancel() {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        let mut next = move || {
+            s ^= s << 13;
+            s ^= s >> 7;
+            s ^= s << 17;
+            s
+        };
+        let limits = crate::Limits::default();
+        for i in 0..100 {
+            let (w, h) = ((next() % 120 + 1) as usize, (next() % 120 + 1) as usize);
+            // Blocky noise, so the detectors find edges to follow.
+            let cell = (i % 4 + 1) as u64;
+            let px: Vec<u8> = (0..w * h)
+                .map(|p| {
+                    let (x, y) = ((p % w) as u64 / cell, (p / w) as u64 / cell);
+                    if (x * 7919 + y * 104_729 + next() % 3) % 5 < 2 {
+                        0
+                    } else {
+                        255
+                    }
+                })
+                .collect();
+            let img = Luma::new(&px, w, h, w, &limits).unwrap();
+            let b = Budget::new(1 << 24);
+            let cancel = AtomicBool::new(false);
+            let bits = crate::binarize::binarize(&img, &b, &cancel).unwrap();
+            let mut out = Vec::new();
+            decode(&img, &bits, &b, &cancel, &mut out).unwrap();
+            cancel.store(true, Ordering::Relaxed);
+            assert_eq!(
+                decode(&img, &bits, &b, &cancel, &mut out),
+                Err(Error::Cancelled)
+            );
+        }
+    }
 }

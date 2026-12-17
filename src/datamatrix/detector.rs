@@ -193,6 +193,7 @@ fn white_rectangle(bits: &BitMatrix<'_>, cancel: &AtomicBool) -> Result<Option<[
 
         let mut dark = true;
         while (dark || !seen_right) && right < w {
+            check(cancel)?;
             dark = column_dark(right, up, down);
             if dark {
                 right += 1;
@@ -208,6 +209,7 @@ fn white_rectangle(bits: &BitMatrix<'_>, cancel: &AtomicBool) -> Result<Option<[
 
         dark = true;
         while (dark || !seen_bottom) && down < h {
+            check(cancel)?;
             dark = row_dark(down, left, right);
             if dark {
                 down += 1;
@@ -223,6 +225,7 @@ fn white_rectangle(bits: &BitMatrix<'_>, cancel: &AtomicBool) -> Result<Option<[
 
         dark = true;
         while (dark || !seen_left) && left >= 0 {
+            check(cancel)?;
             dark = column_dark(left, up, down);
             if dark {
                 left -= 1;
@@ -238,6 +241,7 @@ fn white_rectangle(bits: &BitMatrix<'_>, cancel: &AtomicBool) -> Result<Option<[
 
         dark = true;
         while (dark || !seen_top) && up >= 0 {
+            check(cancel)?;
             dark = row_dark(up, left, right);
             if dark {
                 up -= 1;
