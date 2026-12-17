@@ -2,7 +2,8 @@
 //!
 //! Each scan line is thresholded on its own (histogram valley, as ZXing's global histogram
 //! binarizer does per row) into run lengths: light, dark, light, ..., light. A row decoder reads
-//! the runs left to right; the scanner feeds it each line in both directions, rows first and
+//! the runs left to right; when that reads nothing the line is taken from the shared binarizer
+//! instead. The scanner feeds each line in both directions, rows first and
 //! columns when the rows read nothing.
 
 mod code128;
@@ -24,13 +25,14 @@ const LINES: usize = 128;
 /// skipped; only resource errors (`AllocLimit`, `OutOfMemory`, `Cancelled`) are returned.
 pub(crate) fn decode_code128(
     image: &Luma<'_>,
-    _bits: &BitMatrix<'_>,
+    bits: &BitMatrix<'_>,
     budget: &Budget,
     cancel: &AtomicBool,
     out: &mut Vec<Barcode>,
 ) -> Result<(), Error> {
     scan(
         image,
+        bits,
         budget,
         cancel,
         out,
@@ -43,16 +45,25 @@ pub(crate) fn decode_code128(
 /// decode is skipped; only resource errors (`AllocLimit`, `OutOfMemory`, `Cancelled`) are returned.
 pub(crate) fn decode_itf(
     image: &Luma<'_>,
-    _bits: &BitMatrix<'_>,
+    bits: &BitMatrix<'_>,
     budget: &Budget,
     cancel: &AtomicBool,
     out: &mut Vec<Barcode>,
 ) -> Result<(), Error> {
-    scan(image, budget, cancel, out, Symbology::Itf, itf::decode_row)
+    scan(
+        image,
+        bits,
+        budget,
+        cancel,
+        out,
+        Symbology::Itf,
+        itf::decode_row,
+    )
 }
 
 fn scan(
     image: &Luma<'_>,
+    bits: &BitMatrix<'_>,
     budget: &Budget,
     cancel: &AtomicBool,
     out: &mut Vec<Barcode>,
@@ -82,30 +93,49 @@ fn scan(
             } else {
                 px.copy_from_slice(image.row(k));
             }
-            let Some(count) = to_runs(px, &mut runs) else {
-                continue;
-            };
-            let runs = &mut runs[..count];
-            for reversed in [false, true] {
-                if reversed {
-                    runs.reverse();
+            // The line's own threshold first, then the shared binarizer's.
+            let mut found = false;
+            for source in 0..2 {
+                if found {
+                    break;
                 }
-                let Some((bytes, first, end)) = decoder(runs) else {
+                let count = if source == 0 {
+                    to_runs(px, &mut runs)
+                } else {
+                    fill_runs(along, &mut runs, |t| {
+                        if vertical {
+                            bits.get(k, t)
+                        } else {
+                            bits.get(t, k)
+                        }
+                    })
+                };
+                let Some(count) = count else {
                     continue;
                 };
-                let pos = |i: usize| {
-                    let p = runs[..i].iter().map(|&r| r as usize).sum::<usize>();
-                    if reversed { along - p } else { p }
-                };
-                let pt = |t: usize| {
-                    if vertical {
-                        (k as f32 + 0.5, t as f32)
-                    } else {
-                        (t as f32, k as f32 + 0.5)
+                let runs = &mut runs[..count];
+                for reversed in [false, true] {
+                    if reversed {
+                        runs.reverse();
                     }
-                };
-                let (a, b) = (pt(pos(first)), pt(pos(end)));
-                push(out, symbology, bytes, [a, b, b, a]);
+                    let Some((bytes, first, end)) = decoder(runs) else {
+                        continue;
+                    };
+                    let pos = |i: usize| {
+                        let p = runs[..i].iter().map(|&r| r as usize).sum::<usize>();
+                        if reversed { along - p } else { p }
+                    };
+                    let pt = |t: usize| {
+                        if vertical {
+                            (k as f32 + 0.5, t as f32)
+                        } else {
+                            (t as f32, k as f32 + 0.5)
+                        }
+                    };
+                    let (a, b) = (pt(pos(first)), pt(pos(end)));
+                    push(out, symbology, bytes, [a, b, b, a]);
+                    found = true;
+                }
             }
         }
     }
@@ -140,18 +170,27 @@ fn to_runs(px: &[u8], runs: &mut [u32]) -> Option<usize> {
         hist[usize::from(p >> 3)] += 1;
     }
     let black = i32::from(black_point(&hist)?) << 3;
+    // Sharpened against the neighbours: 4c - l - r < 2 * black point.
+    fill_runs(n, runs, |x| {
+        4 * i32::from(px[x]) - i32::from(px[x - 1]) - i32::from(px[x + 1]) < 2 * black
+    })
+}
+
+/// Run lengths of a line of `n` pixels where `dark(x)` tells the dark ones, light first and
+/// last; the two end pixels count as light. `None` when `runs` is shorter than `n + 1`.
+fn fill_runs(n: usize, runs: &mut [u32], dark: impl Fn(usize) -> bool) -> Option<usize> {
+    if runs.len() <= n {
+        return None;
+    }
     let mut count = 0;
     runs[0] = 0;
-    let mut dark = false;
+    let mut was_dark = false;
     for x in 0..n {
-        // Sharpened against the neighbours: 4c - l - r < 2 * black point.
-        let d = x > 0
-            && x + 1 < n
-            && 4 * i32::from(px[x]) - i32::from(px[x - 1]) - i32::from(px[x + 1]) < 2 * black;
-        if d != dark {
+        let d = x > 0 && x + 1 < n && dark(x);
+        if d != was_dark {
             count += 1;
             runs[count] = 0;
-            dark = d;
+            was_dark = d;
         }
         runs[count] += 1;
     }
