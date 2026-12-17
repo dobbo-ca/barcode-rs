@@ -2,6 +2,7 @@
 //! codeword placement, block de-interleaving, Reed-Solomon correction and the data modes.
 //! Follows ZXing's `BitMatrixParser`, `DataBlock`, `Decoder` and `DecodedBitStreamParser`.
 
+use super::sjis;
 use super::version::{self, Version};
 use crate::bitmatrix::BitMatrix;
 use crate::reed_solomon::QR;
@@ -205,6 +206,7 @@ enum Charset {
     Guess,
     Latin1,
     Utf8,
+    ShiftJis,
 }
 
 /// Parses the data codewords into the message (ISO/IEC 18004 7.4).
@@ -262,7 +264,8 @@ fn parse(data: &[u8], version: u8) -> Option<Message> {
                 charset = match eci(&mut bits)? {
                     1 | 3 | 27 | 170 => Charset::Latin1,
                     26 => Charset::Utf8,
-                    0 | 2 | 4..=25 | 28..=30 => Charset::Guess,
+                    20 => Charset::ShiftJis,
+                    0 | 2 | 4..=19 | 21..=25 | 28..=30 => Charset::Guess,
                     _ => return None,
                 }
             }
@@ -391,13 +394,12 @@ fn alphanumeric(
     Some(())
 }
 
-/// Kanji mode: 13-bit values to Shift JIS byte pairs. The bytes keep the Shift JIS; the text has
-/// U+FFFD per character.
-// ponytail: no Shift JIS to Unicode table (about 7000 entries); add one if Kanji text matters.
+/// Kanji mode: 13-bit values to Shift JIS byte pairs.
 fn kanji(bits: &mut Bits<'_>, text: &mut String, bytes: &mut Vec<u8>, count: usize) -> Option<()> {
     if count * 13 > bits.available() {
         return None;
     }
+    let from = bytes.len();
     for _ in 0..count {
         let v = bits.read(13)?;
         let high = v / 0xC0;
@@ -407,23 +409,99 @@ fn kanji(bits: &mut Bits<'_>, text: &mut String, bytes: &mut Vec<u8>, count: usi
         }
         let lead = high + if high < 0x1F { 0x81 } else { 0xC1 };
         bytes.extend([lead as u8, low as u8]);
-        text.push(char::REPLACEMENT_CHARACTER);
     }
+    sjis::decode(&bytes[from..], text);
     Some(())
 }
 
-/// Byte mode text: UTF-8 when an ECI says so, or with no ECI when the bytes are valid UTF-8 with
-/// at least one multi-byte sequence; ISO-8859-1 otherwise.
+/// Byte mode text in the ECI's character set, or with no ECI in the one ZXing's
+/// `StringUtils.guessCharset` picks.
 fn append_bytes(text: &mut String, b: &[u8], charset: Charset) {
-    let utf8 = match charset {
-        Charset::Utf8 => true,
-        Charset::Latin1 => false,
-        Charset::Guess => !b.is_ascii() && std::str::from_utf8(b).is_ok(),
-    };
-    if utf8 {
-        text.push_str(&String::from_utf8_lossy(b));
+    match charset {
+        Charset::Guess => append_bytes(text, b, guess(b)),
+        Charset::Utf8 => text.push_str(&String::from_utf8_lossy(b)),
+        Charset::ShiftJis => sjis::decode(b, text),
+        Charset::Latin1 => text.extend(b.iter().map(|&c| char::from(c))),
+    }
+}
+
+/// UTF-8 if the bytes are valid UTF-8 with a multi-byte sequence, Shift JIS if they look like
+/// Japanese text, else ISO-8859-1. A port of ZXing's `StringUtils.guessCharset`.
+fn guess(b: &[u8]) -> Charset {
+    let (mut utf8, mut latin1, mut sjis) = (true, true, true);
+    let (mut utf8_left, mut utf8_multi) = (0, 0);
+    let (mut sjis_left, mut kana, mut kana_run, mut kana_max, mut dbl_run, mut dbl_max) =
+        (0, 0, 0, 0, 0, 0);
+    let mut iso_high_other = 0;
+    for &v in b {
+        if utf8 {
+            if utf8_left > 0 {
+                if v & 0xC0 == 0x80 {
+                    utf8_left -= 1;
+                } else {
+                    utf8 = false;
+                }
+            } else if v & 0x80 != 0 {
+                match v.leading_ones() {
+                    2..=4 => {
+                        utf8_left = v.leading_ones() - 1;
+                        utf8_multi += 1;
+                    }
+                    _ => utf8 = false,
+                }
+            }
+        }
+        if latin1 {
+            if (0x80..0xA0).contains(&v) {
+                latin1 = false;
+            } else if v > 0x9F && (v < 0xC0 || v == 0xD7 || v == 0xF7) {
+                iso_high_other += 1;
+            }
+        }
+        if sjis {
+            if sjis_left > 0 {
+                if !(0x40..=0xFC).contains(&v) || v == 0x7F {
+                    sjis = false;
+                } else {
+                    sjis_left -= 1;
+                }
+            } else if v == 0x80 || v == 0xA0 || v > 0xEF {
+                sjis = false;
+            } else if (0xA1..0xE0).contains(&v) {
+                kana += 1;
+                dbl_run = 0;
+                kana_run += 1;
+                kana_max = kana_max.max(kana_run);
+            } else if v > 0x7F {
+                sjis_left += 1;
+                kana_run = 0;
+                dbl_run += 1;
+                dbl_max = dbl_max.max(dbl_run);
+            } else {
+                kana_run = 0;
+                dbl_run = 0;
+            }
+        }
+    }
+    utf8 &= utf8_left == 0;
+    sjis &= sjis_left == 0;
+    let bom = b.starts_with(&[0xEF, 0xBB, 0xBF]) && b.len() > 3;
+    if utf8 && (bom || utf8_multi > 0) {
+        Charset::Utf8
+    } else if sjis && (kana_max >= 3 || dbl_max >= 3) {
+        Charset::ShiftJis
+    } else if latin1 && sjis {
+        if (kana_max == 2 && kana == 2) || iso_high_other * 10 >= b.len() {
+            Charset::ShiftJis
+        } else {
+            Charset::Latin1
+        }
+    } else if latin1 {
+        Charset::Latin1
+    } else if sjis {
+        Charset::ShiftJis
     } else {
-        text.extend(b.iter().map(|&c| char::from(c)));
+        Charset::Utf8
     }
 }
 
@@ -495,11 +573,16 @@ mod tests {
         // Version 10 and up use 16 count bits in byte mode.
         let long = [(4, 4), (1, 16), (b'x' as u32, 8)];
         assert_eq!(text(&long, 10).as_deref(), Some("x"));
+        // Half-width katakana bytes without an ECI read as Shift JIS.
+        let mut kana = vec![(4, 4), (6, 8)];
+        kana.extend([0xC3, 0xDE, 0xBB, 0xDE, 0xB2, 0xDD].map(|b| (b, 8)));
+        assert_eq!(text(&kana, 1).as_deref(), Some("ﾃﾞｻﾞｲﾝ"));
         // GS1: FNC1 first, "%" becomes GS.
         let gs1 = [(5, 4), (2, 4), (3, 9), (45 + 38, 11), (2, 6)];
         assert_eq!(text(&gs1, 1).as_deref(), Some("1\u{1d}2"));
         // Kanji keeps the Shift JIS bytes: 0x935F -> (0x935F - 0x8140) = 0x121F -> 0x12 * 0xC0 + 0x1F.
         let k = parse(&pack(&[(8, 4), (1, 8), (0x12 * 0xC0 + 0x1F, 13)]), 1).unwrap();
+        assert_eq!(k.text, "\u{70b9}");
         assert_eq!(k.bytes, [0x93, 0x5F]);
     }
 

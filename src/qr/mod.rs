@@ -2,6 +2,7 @@
 
 mod decoder;
 mod detector;
+mod sjis;
 mod version;
 
 use crate::bitmatrix::BitMatrix;
