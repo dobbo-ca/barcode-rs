@@ -31,6 +31,7 @@ Rust files and the ZXing files (core/src/main/java/com/google/zxing/...) they fo
   src/oned/mod.rs           oned/OneDReader.java; common/GlobalHistogramBinarizer.java
   src/oned/code128.rs       oned/Code128Reader.java
   src/oned/itf.rs           oned/ITFReader.java
+  src/pdf417/mod.rs         pdf417/PDF417Reader.java
   src/pdf417/detector.rs    pdf417/detector/Detector.java; pdf417/PDF417Reader.java
   src/pdf417/scan.rs        pdf417/decoder/PDF417ScanningDecoder.java,
                             DetectionResult.java, DetectionResultColumn.java,
