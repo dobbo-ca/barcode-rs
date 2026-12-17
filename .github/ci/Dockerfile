@@ -27,3 +27,14 @@ RUN --mount=type=cache,id=barcode-target,target=/src/target \
 FROM src AS arm64
 RUN --mount=type=cache,id=barcode-arm64-target,target=/src/target \
     cargo test --locked -- --show-output
+
+# Fuzzing (fuzz.yml): nightly and cargo-fuzz, with the targets built into the image. The workflow
+# runs it with `docker run`, so a BuildKit cache hit cannot skip the fuzzing. These two RUNs need
+# the network (cargo install, and libfuzzer-sys for the fuzz crate).
+FROM toolchain AS fuzz-tools
+RUN CARGO_NET_OFFLINE=false rustup toolchain install nightly --profile minimal \
+    && CARGO_NET_OFFLINE=false cargo install cargo-fuzz --locked --version 0.13.1
+
+FROM fuzz-tools AS fuzz
+COPY . .
+RUN CARGO_NET_OFFLINE=false cargo +nightly fuzz build --fuzz-dir tests/fuzz

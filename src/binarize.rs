@@ -4,6 +4,7 @@
 //! The image is cut into 8x8 blocks. A block with enough contrast gets its mean as its level. A flat
 //! block gets half its minimum (light), unless its upper and left neighbours show it sits inside a
 //! dark area. Each pixel is then compared with the mean level of the 5x5 blocks around its block.
+//! The method follows the idea of ZXing's HybridBinarizer (Apache-2.0).
 
 use crate::bitmatrix::BitMatrix;
 use crate::budget::{Budget, Buf};

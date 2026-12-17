@@ -1,0 +1,49 @@
+[package]
+name = "barcode-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+barcode = { path = "../.." }
+
+[workspace]
+
+[[bin]]
+name = "qr"
+path = "fuzz_targets/qr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "datamatrix"
+path = "fuzz_targets/datamatrix.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "pdf417"
+path = "fuzz_targets/pdf417.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "code128"
+path = "fuzz_targets/code128.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "itf"
+path = "fuzz_targets/itf.rs"
+test = false
+doc = false
+bench = false
