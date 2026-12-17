@@ -27,9 +27,6 @@
         clippy::unimplemented
     )
 )]
-// ponytail: the core modules have no caller until the first symbology decoder lands; remove this
-// then.
-#![cfg_attr(not(test), allow(dead_code))]
 
 mod binarize;
 mod bitmatrix;

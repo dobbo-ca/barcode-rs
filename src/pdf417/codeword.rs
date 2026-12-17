@@ -1,5 +1,5 @@
 //! One codeword: eight bar/space widths in pixels to a 17-module symbol, its codeword value and
-//! its cluster.
+//! its cluster. The width-to-symbol sampling follows ZXing's PDF417CodewordDecoder.
 
 use super::tables::{CODEWORD_TABLE, SYMBOL_TABLE};
 

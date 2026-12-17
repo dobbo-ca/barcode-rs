@@ -1,25 +1,68 @@
 barcode-rs
 Copyright 2026 dobbo-ca
 
-This crate is an independent implementation written from the symbology standards
-(ISO/IEC 16022 Data Matrix, ISO/IEC 18004 QR Code, ISO/IEC 15438 PDF417,
-ISO/IEC 15417 Code 128, ISO/IEC 16390 Interleaved 2 of 5). Its authors also read
-the following projects as reference while writing it; no source file was copied,
-and they are credited because the detection and binarization methods follow
-their published designs (src/binarize.rs follows the local-threshold idea of
-ZXing's HybridBinarizer):
+This crate decodes Data Matrix, QR Code, PDF417, Code 128 and Interleaved 2 of 5
+following the symbology standards (ISO/IEC 16022, 18004, 15438, 15417, 16390).
+Parts of it are Rust ports of the open-source projects below. Every ported file
+was rewritten in Rust and changed (resource limits, error handling, structure);
+the header comment of each Rust file names what it follows.
 
---------------------------------------------------------------------------------
+================================================================================
 ZXing ("Zebra Crossing"), https://github.com/zxing/zxing
 Copyright (C) 2007-2026 ZXing authors
-Licensed under the Apache License, Version 2.0.
+Licensed under the Apache License, Version 2.0 (see LICENSE).
 
---------------------------------------------------------------------------------
-rxing, https://github.com/rxing-core/rxing (a Rust port of ZXing)
-Copyright the rxing contributors
-Licensed under the Apache License, Version 2.0.
+Rust files and the ZXing files (core/src/main/java/com/google/zxing/...) they follow:
+  src/binarize.rs           common/HybridBinarizer.java (method only)
+  src/qr/detector.rs        qrcode/detector/FinderPatternFinder.java, FinderPattern.java,
+                            Detector.java, AlignmentPatternFinder.java,
+                            AlignmentPattern.java; common/PerspectiveTransform.java,
+                            GridSampler.java, DefaultGridSampler.java; ResultPoint.java
+  src/qr/decoder.rs         qrcode/decoder/FormatInformation.java, BitMatrixParser.java,
+                            DataMask.java, DataBlock.java, Decoder.java,
+                            DecodedBitStreamParser.java, Mode.java,
+                            ErrorCorrectionLevel.java; common/StringUtils.java
+  src/qr/version.rs         qrcode/decoder/Version.java
+  src/datamatrix/detector.rs  datamatrix/detector/Detector.java;
+                            common/detector/WhiteRectangleDetector.java;
+                            common/PerspectiveTransform.java, GridSampler.java,
+                            DefaultGridSampler.java
+  src/datamatrix/bitstream.rs datamatrix/decoder/DecodedBitStreamParser.java
+  src/oned/mod.rs           oned/OneDReader.java; common/GlobalHistogramBinarizer.java
+  src/oned/code128.rs       oned/Code128Reader.java
+  src/oned/itf.rs           oned/ITFReader.java
+  src/pdf417/mod.rs         pdf417/PDF417Reader.java
+  src/pdf417/detector.rs    pdf417/detector/Detector.java; pdf417/PDF417Reader.java
+  src/pdf417/scan.rs        pdf417/decoder/PDF417ScanningDecoder.java,
+                            DetectionResult.java, DetectionResultColumn.java,
+                            DetectionResultRowIndicatorColumn.java, BoundingBox.java,
+                            Codeword.java, BarcodeValue.java, BarcodeMetadata.java;
+                            common/BitMatrix.java
+  src/pdf417/codeword.rs    pdf417/decoder/PDF417CodewordDecoder.java
+  src/pdf417/bitstream.rs   pdf417/decoder/DecodedBitStreamParser.java;
+                            common/ECIStringBuilder.java
+  src/pdf417/tables.rs      pdf417/PDF417Common.java (SYMBOL_TABLE, CODEWORD_TABLE)
 
---------------------------------------------------------------------------------
+================================================================================
+zxing-cpp, https://github.com/zxing-cpp/zxing-cpp
+Copyright 2016 Nu-book Inc.; Copyright 2016 ZXing authors; Copyright 2016 Huy Cuong
+Nguyen; Copyright 2006 Jeremias Maerki; Copyright 2017, 2020, 2023 Axel Waggershauser
+Licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Rust files and the zxing-cpp files (core/src/datamatrix/...) they follow:
+  src/datamatrix/mod.rs     DMVersion.cpp, DMBitLayout.cpp, DMDataBlock.cpp,
+                            DMDecoder.cpp
+  src/datamatrix/detector.rs  DMDetector.cpp (the DetectPure function)
+
+================================================================================
+Own work, not derived from the projects above: src/lib.rs, src/limits.rs,
+src/error.rs, src/image.rs, src/budget.rs, src/bitmatrix.rs, src/decode.rs,
+src/reed_solomon.rs (GF(256)), src/pdf417/ec.rs (GF(929)), src/qr/mod.rs and
+the tests. src/qr/sjis.rs is the JIS X 0208 Shift JIS to Unicode mapping,
+generated with the system iconv.
+
+================================================================================
 Test images in tests/data/zxing/ are copied unchanged from ZXing
-(https://github.com/zxing/zxing, commit d3aa750c63418a6048030950834daa269cc47a91).
+(https://github.com/zxing/zxing, commit d3aa750c63418a6048030950834daa269cc47a91,
+core/src/test/resources/blackbox/).
 Copyright (C) 2007-2026 ZXing authors. Licensed under the Apache License, Version 2.0.
