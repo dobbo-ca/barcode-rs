@@ -107,7 +107,7 @@ pub fn decode(
         let mut all = work();
         for h in handles {
             // A worker panic is a decoder bug: pass it on to the caller.
-            all.extend(h.join().unwrap_or_else(std::panic::resume_unwind));
+            all.extend(h.join().unwrap_or_else(|p| std::panic::resume_unwind(p)));
         }
         all
     });
