@@ -37,7 +37,7 @@ for code in barcode::decode(&image, &Symbology::ALL, &limits, &cancel)? {
 
 `max_alloc` counts every buffer that scales with the input, charged before it is allocated; the
 caller's pixel buffer and the returned results are not counted. `max_threads = 1` spawns no
-thread (today every call runs on the calling thread). Cancellation: set the `&AtomicBool` and
+thread (more threads decode the symbologies in parallel). Cancellation: set the `&AtomicBool` and
 `decode` returns `Error::Cancelled`. An image with no readable symbol gives an empty `Vec`.
 
 ## More
