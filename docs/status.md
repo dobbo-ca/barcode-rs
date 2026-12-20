@@ -27,7 +27,6 @@ quiet zone.
 
 ## Known gaps
 
-- `max_threads` is accepted but every call runs on the calling thread today.
 - Data Matrix reports one symbol per image and does not read white-on-black symbols.
 - ECIs other than UTF-8, UTF-16BE and ISO-8859-1 give ISO-8859-1 text; `bytes` is always exact.
 - Interleaved 2 of 5 has no check digit, so a misread row of an allowed length can give a wrong
