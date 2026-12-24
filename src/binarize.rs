@@ -89,7 +89,7 @@ pub(crate) fn binarize<'a>(
     Ok(out)
 }
 
-fn check(cancel: &AtomicBool) -> Result<(), Error> {
+pub(crate) fn check(cancel: &AtomicBool) -> Result<(), Error> {
     if cancel.load(Ordering::Relaxed) {
         Err(Error::Cancelled)
     } else {

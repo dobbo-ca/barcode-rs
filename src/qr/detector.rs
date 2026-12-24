@@ -1,24 +1,20 @@
-//! Finder and alignment patterns, the perspective transform and grid sampling. A port of ZXing's
-//! `FinderPatternFinder`, `Detector`, `AlignmentPatternFinder`, `PerspectiveTransform` and
+//! Finder and alignment patterns and grid sampling. A port of ZXing's
+//! `FinderPatternFinder`, `Detector`, `AlignmentPatternFinder` and
 //! `DefaultGridSampler`, with every candidate triple ranked instead of one picked.
 
 use super::version::Version;
 use crate::Error;
+use crate::binarize::check;
 use crate::bitmatrix::BitMatrix;
 use crate::budget::Budget;
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::perspective::{Point, Transform};
+use std::sync::atomic::AtomicBool;
 
 /// Finder candidates kept; more are ignored.
 // ponytail: fixed cap; a cluttered image past 128 dark 1:1:3:1:1 crosses loses the later ones.
 const MAX_FINDERS: usize = 128;
 /// Candidate triples tried per image.
 pub(super) const MAX_TRIPLES: usize = 16;
-
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(super) struct Point {
-    pub x: f32,
-    pub y: f32,
-}
 
 fn dist(a: Point, b: Point) -> f32 {
     (a.x - b.x).hypot(a.y - b.y)
@@ -73,14 +69,6 @@ impl<'a> Image<'a> {
             x += 1;
         }
         x
-    }
-}
-
-fn check(cancel: &AtomicBool) -> Result<(), Error> {
-    if cancel.load(Ordering::Relaxed) {
-        Err(Error::Cancelled)
-    } else {
-        Ok(())
     }
 }
 
@@ -370,125 +358,6 @@ fn order(p: [Point; 3]) -> (Point, Point, Point) {
         std::mem::swap(&mut a, &mut c);
     }
     (a, b, c)
-}
-
-/// A 3x3 projective transform, ZXing's `PerspectiveTransform`.
-#[derive(Clone, Copy)]
-struct Transform {
-    a11: f32,
-    a12: f32,
-    a13: f32,
-    a21: f32,
-    a22: f32,
-    a23: f32,
-    a31: f32,
-    a32: f32,
-    a33: f32,
-}
-
-impl Transform {
-    #[allow(clippy::too_many_arguments)]
-    fn new(
-        a11: f32,
-        a21: f32,
-        a31: f32,
-        a12: f32,
-        a22: f32,
-        a32: f32,
-        a13: f32,
-        a23: f32,
-        a33: f32,
-    ) -> Self {
-        Transform {
-            a11,
-            a12,
-            a13,
-            a21,
-            a22,
-            a23,
-            a31,
-            a32,
-            a33,
-        }
-    }
-
-    fn square_to_quad(q: [Point; 4]) -> Self {
-        let [p0, p1, p2, p3] = q;
-        let dx3 = p0.x - p1.x + p2.x - p3.x;
-        let dy3 = p0.y - p1.y + p2.y - p3.y;
-        if dx3 == 0.0 && dy3 == 0.0 {
-            Transform::new(
-                p1.x - p0.x,
-                p2.x - p1.x,
-                p0.x,
-                p1.y - p0.y,
-                p2.y - p1.y,
-                p0.y,
-                0.0,
-                0.0,
-                1.0,
-            )
-        } else {
-            let (dx1, dx2, dy1, dy2) = (p1.x - p2.x, p3.x - p2.x, p1.y - p2.y, p3.y - p2.y);
-            let den = dx1 * dy2 - dx2 * dy1;
-            let a13 = (dx3 * dy2 - dx2 * dy3) / den;
-            let a23 = (dx1 * dy3 - dx3 * dy1) / den;
-            Transform::new(
-                p1.x - p0.x + a13 * p1.x,
-                p3.x - p0.x + a23 * p3.x,
-                p0.x,
-                p1.y - p0.y + a13 * p1.y,
-                p3.y - p0.y + a23 * p3.y,
-                p0.y,
-                a13,
-                a23,
-                1.0,
-            )
-        }
-    }
-
-    fn adjoint(&self) -> Self {
-        let t = self;
-        Transform::new(
-            t.a22 * t.a33 - t.a23 * t.a32,
-            t.a23 * t.a31 - t.a21 * t.a33,
-            t.a21 * t.a32 - t.a22 * t.a31,
-            t.a13 * t.a32 - t.a12 * t.a33,
-            t.a11 * t.a33 - t.a13 * t.a31,
-            t.a12 * t.a31 - t.a11 * t.a32,
-            t.a12 * t.a23 - t.a13 * t.a22,
-            t.a13 * t.a21 - t.a11 * t.a23,
-            t.a11 * t.a22 - t.a12 * t.a21,
-        )
-    }
-
-    fn times(&self, o: &Self) -> Self {
-        let t = self;
-        Transform::new(
-            t.a11 * o.a11 + t.a21 * o.a12 + t.a31 * o.a13,
-            t.a11 * o.a21 + t.a21 * o.a22 + t.a31 * o.a23,
-            t.a11 * o.a31 + t.a21 * o.a32 + t.a31 * o.a33,
-            t.a12 * o.a11 + t.a22 * o.a12 + t.a32 * o.a13,
-            t.a12 * o.a21 + t.a22 * o.a22 + t.a32 * o.a23,
-            t.a12 * o.a31 + t.a22 * o.a32 + t.a32 * o.a33,
-            t.a13 * o.a11 + t.a23 * o.a12 + t.a33 * o.a13,
-            t.a13 * o.a21 + t.a23 * o.a22 + t.a33 * o.a23,
-            t.a13 * o.a31 + t.a23 * o.a32 + t.a33 * o.a33,
-        )
-    }
-
-    /// Maps quadrilateral `from` onto quadrilateral `to`.
-    fn quad_to_quad(from: [Point; 4], to: [Point; 4]) -> Self {
-        Self::square_to_quad(to).times(&Self::square_to_quad(from).adjoint())
-    }
-
-    fn map(&self, x: f32, y: f32) -> Point {
-        let den = self.a13 * x + self.a23 * y + self.a33;
-        Point {
-            x: (self.a11 * x + self.a21 * y + self.a31) / den,
-            y: (self.a12 * x + self.a22 * y + self.a32) / den,
-        }
-    }
 }
 
 /// Length of the dark-light-dark run from `from` towards `to` (Bresenham), or NaN.
@@ -796,7 +665,7 @@ pub(super) fn detect<'a>(
     let mut grid = BitMatrix::new(budget, n, n)?;
     for y in 0..n {
         for x in 0..n {
-            let q = t.map(x as f32 + 0.5, y as f32 + 0.5);
+            let q = t.apply(x as f32 + 0.5, y as f32 + 0.5);
             if !q.x.is_finite() || !q.y.is_finite() {
                 return Ok(None);
             }
@@ -810,7 +679,7 @@ pub(super) fn detect<'a>(
         }
     }
     let corner = |x: f32, y: f32| {
-        let q = t.map(x, y);
+        let q = t.apply(x, y);
         (q.x, q.y)
     };
     let corners = [
@@ -829,30 +698,6 @@ pub(super) fn detect<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn transform_maps_corners() {
-        let from = [
-            Point { x: 0.0, y: 0.0 },
-            Point { x: 10.0, y: 0.0 },
-            Point { x: 10.0, y: 10.0 },
-            Point { x: 0.0, y: 10.0 },
-        ];
-        let to = [
-            Point { x: 5.0, y: 7.0 },
-            Point { x: 40.0, y: 9.0 },
-            Point { x: 44.0, y: 50.0 },
-            Point { x: 2.0, y: 41.0 },
-        ];
-        let t = Transform::quad_to_quad(from, to);
-        for (a, b) in from.iter().zip(&to) {
-            let q = t.map(a.x, a.y);
-            assert!(
-                (q.x - b.x).abs() < 1e-3 && (q.y - b.y).abs() < 1e-3,
-                "{q:?} {b:?}"
-            );
-        }
-    }
 
     #[test]
     fn order_finds_top_left_and_orientation() {
