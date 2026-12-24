@@ -12,10 +12,11 @@ mod ec;
 mod scan;
 mod tables;
 
+use crate::binarize::check;
 use crate::bitmatrix::BitMatrix;
 use crate::budget::Budget;
 use crate::{Barcode, Error, Luma, Symbology};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 /// A pixel position (x, y).
 type Pt = (i32, i32);
@@ -118,14 +119,6 @@ fn unrotate(p: Pt, turn: u8, w: usize, h: usize) -> (f32, f32) {
         source(x.min(rw - 1), y.min(rh - 1), turn, w, h)
     };
     (sx as f32, sy as f32)
-}
-
-fn check(cancel: &AtomicBool) -> Result<(), Error> {
-    if cancel.load(Ordering::Relaxed) {
-        Err(Error::Cancelled)
-    } else {
-        Ok(())
-    }
 }
 
 /// Dark pixel; anything outside the matrix is light.

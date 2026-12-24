@@ -16,16 +16,17 @@ Rust files and the ZXing files (core/src/main/java/com/google/zxing/...) they fo
   src/binarize.rs           common/HybridBinarizer.java (method only)
   src/qr/detector.rs        qrcode/detector/FinderPatternFinder.java, FinderPattern.java,
                             Detector.java, AlignmentPatternFinder.java,
-                            AlignmentPattern.java; common/PerspectiveTransform.java,
-                            GridSampler.java, DefaultGridSampler.java; ResultPoint.java
+                            AlignmentPattern.java; common/GridSampler.java,
+                            DefaultGridSampler.java; ResultPoint.java
   src/qr/decoder.rs         qrcode/decoder/FormatInformation.java, BitMatrixParser.java,
                             DataMask.java, DataBlock.java, Decoder.java,
                             DecodedBitStreamParser.java, Mode.java,
                             ErrorCorrectionLevel.java; common/StringUtils.java
   src/qr/version.rs         qrcode/decoder/Version.java
+  src/perspective.rs        common/PerspectiveTransform.java
   src/datamatrix/detector.rs  datamatrix/detector/Detector.java;
                             common/detector/WhiteRectangleDetector.java;
-                            common/PerspectiveTransform.java, GridSampler.java,
+                            common/GridSampler.java,
                             DefaultGridSampler.java
   src/datamatrix/bitstream.rs datamatrix/decoder/DecodedBitStreamParser.java
   src/oned/mod.rs           oned/OneDReader.java; common/GlobalHistogramBinarizer.java

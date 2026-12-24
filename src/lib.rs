@@ -38,6 +38,7 @@ mod image;
 mod limits;
 mod oned;
 mod pdf417;
+mod perspective;
 mod qr;
 mod reed_solomon;
 
