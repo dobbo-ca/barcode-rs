@@ -101,9 +101,10 @@ pub(crate) fn binarize<'a>(
                         let dark = u64::from_le_bytes(px.map(|v| u8::from(v <= limit)));
                         (dark.wrapping_mul(0x0102_0408_1020_4080) >> 56) as u32
                     }
-                    Err(_) => px.iter().enumerate().fold(0, |bits, (i, &v)| {
-                        bits | (u32::from(v <= limit) << i)
-                    }),
+                    Err(_) => px
+                        .iter()
+                        .enumerate()
+                        .fold(0, |bits, (i, &v)| bits | (u32::from(v <= limit) << i)),
                 };
                 out.row_mut(y)[x0 / 32] |= bits << (x0 % 32);
             }
