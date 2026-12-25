@@ -33,22 +33,27 @@ pub(crate) fn binarize<'a>(
         for bx in 0..bw {
             let (x0, x1) = (bx * BLOCK, (bx * BLOCK + BLOCK).min(w));
             let (mut min, mut max, mut sum) = (255u32, 0u32, 0u32);
-            let mut add = |px: &[u8]| {
-                for &v in px {
-                    let v = u32::from(v);
-                    min = min.min(v);
-                    max = max.max(v);
-                    sum += v;
-                }
-            };
+            // A block cut by the right edge is padded with its first pixel for min and max, and
+            // with 0 for the sum.
+            let (mut lo, mut hi) = ([u8::MAX; BLOCK], [0u8; BLOCK]);
             for y in y0..y1 {
                 let px = &image.row(y)[x0..x1];
-                // The fixed length of a whole block lets the compiler drop the loop.
+                let (mut a, mut b) = ([px[0]; BLOCK], [0; BLOCK]);
                 match <&[u8; BLOCK]>::try_from(px) {
-                    Ok(px) => add(px),
-                    Err(_) => add(px),
+                    Ok(px) => (a, b) = (*px, *px),
+                    Err(_) => {
+                        a[..px.len()].copy_from_slice(px);
+                        b[..px.len()].copy_from_slice(px);
+                    }
                 }
+                for i in 0..BLOCK {
+                    lo[i] = lo[i].min(a[i]);
+                    hi[i] = hi[i].max(a[i]);
+                }
+                sum += b.iter().map(|&v| u32::from(v)).sum::<u32>();
             }
+            min = min.min(u32::from(lo.iter().fold(u8::MAX, |m, &v| m.min(v))));
+            max = max.max(u32::from(hi.iter().fold(0, |m, &v| m.max(v))));
             let level = if max - min > MIN_RANGE {
                 // At most 64 pixels, so the count fits in u32.
                 sum / ((y1 - y0) * (x1 - x0)) as u32
@@ -86,16 +91,19 @@ pub(crate) fn binarize<'a>(
             }
             let threshold = sum / n;
             // The block starts on a multiple of 8, so its bits lie in one word.
-            let dark = |px: &[u8]| {
-                px.iter().enumerate().fold(0u32, |bits, (i, &v)| {
-                    bits | (u32::from(u32::from(v) <= threshold) << i)
-                })
-            };
+            // A mean of u8 values fits in u8.
+            let limit = u8::try_from(threshold).unwrap_or(u8::MAX);
             for y in y0..y1 {
                 let px = &image.row(y)[x0..x1];
                 let bits = match <&[u8; BLOCK]>::try_from(px) {
-                    Ok(px) => dark(px),
-                    Err(_) => dark(px),
+                    Ok(px) => {
+                        // One byte of 0 or 1 per pixel; the multiply gathers them into 8 bits.
+                        let dark = u64::from_le_bytes(px.map(|v| u8::from(v <= limit)));
+                        (dark.wrapping_mul(0x0102_0408_1020_4080) >> 56) as u32
+                    }
+                    Err(_) => px.iter().enumerate().fold(0, |bits, (i, &v)| {
+                        bits | (u32::from(v <= limit) << i)
+                    }),
                 };
                 out.row_mut(y)[x0 / 32] |= bits << (x0 % 32);
             }
