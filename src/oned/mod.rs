@@ -104,9 +104,8 @@ fn scan(
                 } else {
                     fill_runs(along, &mut runs, |base| {
                         if vertical {
-                            (0..64).fold(0, |word, i| {
-                                word | (u64::from(bits.get(k, base + i)) << i)
-                            })
+                            (0..64)
+                                .fold(0, |word, i| word | (u64::from(bits.get(k, base + i)) << i))
                         } else {
                             // A row is stored as the words the runs are read from.
                             let at = |i: usize| bits.row(k).get(i).map_or(0, |&w| u64::from(w));
@@ -329,13 +328,13 @@ mod tests {
                         s ^= s << 13;
                         s ^= s >> 7;
                         s ^= s << 17;
-                        d ^= s % stay == 0;
+                        d ^= s.is_multiple_of(stay);
                         d
                     })
                     .collect();
                 let (mut want, mut was) = (vec![0u32], false);
-                for x in 0..n {
-                    let d = x > 0 && x + 1 < n && dark[x];
+                for (x, &px) in dark.iter().enumerate() {
+                    let d = x > 0 && x + 1 < n && px;
                     if d != was {
                         want.push(0);
                         was = d;
