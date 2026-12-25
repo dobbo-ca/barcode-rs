@@ -33,12 +33,20 @@ pub(crate) fn binarize<'a>(
         for bx in 0..bw {
             let (x0, x1) = (bx * BLOCK, (bx * BLOCK + BLOCK).min(w));
             let (mut min, mut max, mut sum) = (255u32, 0u32, 0u32);
-            for y in y0..y1 {
-                for &v in &image.row(y)[x0..x1] {
+            let mut add = |px: &[u8]| {
+                for &v in px {
                     let v = u32::from(v);
                     min = min.min(v);
                     max = max.max(v);
                     sum += v;
+                }
+            };
+            for y in y0..y1 {
+                let px = &image.row(y)[x0..x1];
+                // The fixed length of a whole block lets the compiler drop the loop.
+                match <&[u8; BLOCK]>::try_from(px) {
+                    Ok(px) => add(px),
+                    Err(_) => add(px),
                 }
             }
             let level = if max - min > MIN_RANGE {
@@ -77,12 +85,19 @@ pub(crate) fn binarize<'a>(
                 }
             }
             let threshold = sum / n;
+            // The block starts on a multiple of 8, so its bits lie in one word.
+            let dark = |px: &[u8]| {
+                px.iter().enumerate().fold(0u32, |bits, (i, &v)| {
+                    bits | (u32::from(u32::from(v) <= threshold) << i)
+                })
+            };
             for y in y0..y1 {
-                for (i, &v) in image.row(y)[x0..x1].iter().enumerate() {
-                    if u32::from(v) <= threshold {
-                        out.set(x0 + i, y);
-                    }
-                }
+                let px = &image.row(y)[x0..x1];
+                let bits = match <&[u8; BLOCK]>::try_from(px) {
+                    Ok(px) => dark(px),
+                    Err(_) => dark(px),
+                };
+                out.row_mut(y)[x0 / 32] |= bits << (x0 % 32);
             }
         }
     }
