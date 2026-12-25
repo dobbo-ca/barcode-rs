@@ -1,7 +1,9 @@
 name: ci
 on:
-  pull_request: {}
-  push: { branches: [main] }
+  # Cache warm-up only: builds the toolchain and dependency stage, runs no tests.
+  push:
+    branches: [main]
+    paths: [Cargo.toml, Cargo.lock, .github/ci/Dockerfile, .github/workflows/ci.yml]
   workflow_dispatch: {}
   workflow_call:
     inputs:
@@ -13,7 +15,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   # The checks run inside .github/ci/Dockerfile with BuildKit; the layers go to the Actions cache,
-  # one scope per job. A PR needs `test`; arm64 runs on /ci, main and workflow_dispatch.
+  # one scope per job. Both jobs run on /ci and workflow_dispatch; a push to main only warms them.
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -30,15 +32,14 @@ jobs:
         with:
           context: .
           file: .github/ci/Dockerfile
-          target: ci
+          target: ${{ github.event_name == 'push' && 'toolchain' || 'ci' }}
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=barcode-rs-test
-          # A PR's cache is scoped to its ref and /ci only reads, so only main and dispatch runs export.
+          # /ci only reads the cache, so only main and dispatch runs export.
           cache-to: ${{ (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'type=gha,mode=max,scope=barcode-rs-test' || '' }}
 
   arm64:
-    if: github.event_name != 'pull_request'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
     steps:
@@ -54,7 +55,7 @@ jobs:
         with:
           context: .
           file: .github/ci/Dockerfile
-          target: arm64
+          target: ${{ github.event_name == 'push' && 'toolchain' || 'arm64' }}
           push: false
           outputs: type=cacheonly
           cache-from: type=gha,scope=barcode-rs-arm64
