@@ -96,11 +96,20 @@ fn rotate<'a>(
     let (w, h) = (bits.width(), bits.height());
     let (rw, rh) = if turn == 2 { (w, h) } else { (h, w) };
     let mut out = BitMatrix::new(budget, rw, rh)?;
-    for y in 0..rh {
+    // Only the dark pixels: a label is mostly light, and this reads the source row by row.
+    for sy in 0..h {
         check(cancel)?;
-        for x in 0..rw {
-            let (sx, sy) = source(x, y, turn, w, h);
-            if bits.get(sx, sy) {
+        for (i, &word) in bits.row(sy).iter().enumerate() {
+            let mut word = word;
+            while word != 0 {
+                let sx = i * 32 + word.trailing_zeros() as usize;
+                word &= word - 1;
+                // The inverse of `source`.
+                let (x, y) = match turn {
+                    1 => (h - 1 - sy, sx),
+                    2 => (w - 1 - sx, h - 1 - sy),
+                    _ => (sy, w - 1 - sx),
+                };
                 out.set(x, y);
             }
         }
@@ -171,6 +180,35 @@ mod tests {
             }
             set.sort_by(|a, b| a.partial_cmp(b).unwrap());
             assert_eq!(set, [(1.0, 0.0), (4.0, 2.0)], "turn {turn}");
+        }
+    }
+
+    /// Every turn of a noisy matrix, against `source` pixel by pixel.
+    #[test]
+    fn rotation_matches_source() {
+        let b = Budget::new(1 << 20);
+        let cancel = AtomicBool::new(false);
+        let (w, h) = (71, 37);
+        let mut m = BitMatrix::new(&b, w, h).unwrap();
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        for y in 0..h {
+            for x in 0..w {
+                s ^= s << 13;
+                s ^= s >> 7;
+                s ^= s << 17;
+                if s & 1 != 0 {
+                    m.set(x, y);
+                }
+            }
+        }
+        for turn in 1..4 {
+            let r = rotate(&m, turn, &b, &cancel).unwrap();
+            for y in 0..r.height() {
+                for x in 0..r.width() {
+                    let (sx, sy) = source(x, y, turn, w, h);
+                    assert_eq!(r.get(x, y), m.get(sx, sy), "turn {turn} ({x}, {y})");
+                }
+            }
         }
     }
 
