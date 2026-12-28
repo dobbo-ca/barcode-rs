@@ -34,6 +34,21 @@ static RUNS: [[u8; 8]; SYMBOL_TABLE.len()] = {
     t
 };
 
+/// `RUNS` in modules of the symbol width, divided once here instead of per symbol per call.
+static RATIOS: [[f32; 8]; SYMBOL_TABLE.len()] = {
+    let mut t = [[0f32; 8]; SYMBOL_TABLE.len()];
+    let mut i = 0;
+    while i < t.len() {
+        let mut j = 0;
+        while j < 8 {
+            t[i][j] = RUNS[i][j] as f32 / MODULES as f32;
+            j += 1;
+        }
+        i += 1;
+    }
+    t
+};
+
 /// The codeword (0..929) of a symbol, or `None` if the pattern is not a symbol.
 pub(super) fn codeword(symbol: u32) -> Option<u16> {
     let i = SYMBOL_TABLE.binary_search(&(symbol & 0x3ffff)).ok()?;
@@ -79,15 +94,14 @@ fn closest(counts: &[i32; 8], sum: i32) -> Option<u32> {
     }
     let mut best_error = f32::MAX;
     let mut best = None;
-    for (runs, &symbol) in RUNS.iter().zip(SYMBOL_TABLE.iter()) {
-        let mut error = 0f32;
-        for (i, (&run, &ri)) in runs.iter().zip(&r).enumerate() {
-            let diff = f32::from(run) / MODULES as f32 - ri;
-            error += diff * diff;
-            if i < 4 && error >= best_error {
-                break;
-            }
-        }
+    for (ratios, &symbol) in RATIOS.iter().zip(SYMBOL_TABLE.iter()) {
+        // All eight squares first, with no early exit, so the compiler can vectorise them. They
+        // are then added in order, as ZXing does.
+        let squares: [f32; 8] = std::array::from_fn(|i| {
+            let diff = ratios[i] - r[i];
+            diff * diff
+        });
+        let error = squares.iter().fold(0f32, |sum, &s| sum + s);
         if error < best_error {
             best_error = error;
             best = Some(symbol);
