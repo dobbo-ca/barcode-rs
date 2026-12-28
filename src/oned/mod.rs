@@ -102,11 +102,14 @@ fn scan(
                 let count = if source == 0 {
                     to_runs(px, &mut runs)
                 } else {
-                    fill_runs(along, &mut runs, |t| {
+                    fill_runs(along, &mut runs, |base| {
                         if vertical {
-                            bits.get(k, t)
+                            (0..64)
+                                .fold(0, |word, i| word | (u64::from(bits.get(k, base + i)) << i))
                         } else {
-                            bits.get(t, k)
+                            // A row is stored as the words the runs are read from.
+                            let at = |i: usize| bits.row(k).get(i).map_or(0, |&w| u64::from(w));
+                            at(base / 32) | (at(base / 32 + 1) << 32)
                         }
                     })
                 };
@@ -165,35 +168,68 @@ fn to_runs(px: &[u8], runs: &mut [u32]) -> Option<usize> {
     if n < 3 || runs.len() <= n {
         return None;
     }
-    let mut hist = [0u64; 32];
-    for &p in px {
-        hist[usize::from(p >> 3)] += 1;
+    // Four tables, so a run of one value does not wait for its own store.
+    let mut split = [[0u64; 32]; 4];
+    let (fours, rest) = px.as_chunks::<4>();
+    for four in fours {
+        for (t, &p) in split.iter_mut().zip(four) {
+            t[usize::from(p >> 3)] += 1;
+        }
     }
+    for &p in rest {
+        split[0][usize::from(p >> 3)] += 1;
+    }
+    let hist: [u64; 32] = std::array::from_fn(|i| split.iter().map(|t| t[i]).sum());
     let black = i32::from(black_point(&hist)?) << 3;
-    // Sharpened against the neighbours: 4c - l - r < 2 * black point.
-    fill_runs(n, runs, |x| {
-        4 * i32::from(px[x]) - i32::from(px[x - 1]) - i32::from(px[x + 1]) < 2 * black
+    // Sharpened against the neighbours: 4c - l - r < 2 * black point. In i16 (at most 1020),
+    // a byte per pixel, so the compiler can vectorise it.
+    let limit = i16::try_from(2 * black).unwrap_or(i16::MAX);
+    fill_runs(n, runs, |base| {
+        let mut dark = [0u8; 64];
+        let first = base.max(1);
+        let windows = px.get(first - 1..).unwrap_or_default().windows(3);
+        for (d, w) in dark[first - base..].iter_mut().zip(windows) {
+            let sharp = 4 * i16::from(w[1]) - i16::from(w[0]) - i16::from(w[2]);
+            *d = u8::from(sharp < limit);
+        }
+        // Each byte is 0 or 1; the multiply gathers eight of them into eight bits.
+        let (eights, _) = dark.as_chunks::<8>();
+        eights.iter().rev().fold(0, |word, &e| {
+            (word << 8) | (u64::from_le_bytes(e).wrapping_mul(0x0102_0408_1020_4080) >> 56)
+        })
     })
 }
 
-/// Run lengths of a line of `n` pixels where `dark(x)` tells the dark ones, light first and
-/// last; the two end pixels count as light. `None` when `runs` is shorter than `n + 1`.
-fn fill_runs(n: usize, runs: &mut [u32], dark: impl Fn(usize) -> bool) -> Option<usize> {
+/// Run lengths of a line of `n` pixels, light first and last; the two end pixels count as
+/// light. Bit `i` of `dark(base)` tells whether pixel `base + i` is dark, for `base` a multiple
+/// of 64. `None` when `runs` is shorter than `n + 1`.
+fn fill_runs(n: usize, runs: &mut [u32], dark: impl Fn(usize) -> u64) -> Option<usize> {
     if runs.len() <= n {
         return None;
     }
-    let mut count = 0;
-    runs[0] = 0;
-    let mut was_dark = false;
-    for x in 0..n {
-        let d = x > 0 && x + 1 < n && dark(x);
-        if d != was_dark {
-            count += 1;
-            runs[count] = 0;
-            was_dark = d;
+    // 64 pixels to a word, then one step per change of colour: no branch on each pixel.
+    let (mut count, mut start, mut last) = (0, 0, 0u64);
+    for base in (0..n).step_by(64) {
+        let mut word = dark(base);
+        if base == 0 {
+            word &= !1;
         }
-        runs[count] += 1;
+        // Clear the last pixel and everything past it.
+        let inside = n - 1 - base;
+        if inside < 64 {
+            word &= (1 << inside) - 1;
+        }
+        let mut changes = word ^ ((word << 1) | last);
+        last = word >> 63;
+        while changes != 0 {
+            let x = base + changes.trailing_zeros() as usize;
+            changes &= changes - 1;
+            runs[count] = (x - start) as u32;
+            count += 1;
+            start = x;
+        }
     }
+    runs[count] = (n - start) as u32;
     Some(count + 1)
 }
 
@@ -278,6 +314,44 @@ mod tests {
         assert_eq!(&runs[..n], &[2, 2, 1, 1, 2]);
         // A flat line is one light run.
         assert_eq!(to_runs(&[128; 8], &mut runs), Some(1));
+    }
+
+    /// Lengths around the 64-pixel words, against a count pixel by pixel.
+    #[test]
+    fn fill_runs_matches_pixel_count() {
+        let mut s = 0x9e37_79b9_7f4a_7c15u64;
+        for n in 0..200 {
+            for stay in [1, 4, 100] {
+                let mut d = false;
+                let dark: Vec<bool> = (0..n)
+                    .map(|_| {
+                        s ^= s << 13;
+                        s ^= s >> 7;
+                        s ^= s << 17;
+                        d ^= s.is_multiple_of(stay);
+                        d
+                    })
+                    .collect();
+                let (mut want, mut was) = (vec![0u32], false);
+                for (x, &px) in dark.iter().enumerate() {
+                    let d = x > 0 && x + 1 < n && px;
+                    if d != was {
+                        want.push(0);
+                        was = d;
+                    }
+                    *want.last_mut().unwrap() += 1;
+                }
+                let mut runs = vec![7u32; n + 1];
+                // Bits past the line are set too: they must not count.
+                let count = fill_runs(n, &mut runs, |base| {
+                    (0..64).fold(0, |word, i| {
+                        word | (u64::from(dark.get(base + i).is_none_or(|&d| d)) << i)
+                    })
+                })
+                .unwrap();
+                assert_eq!(runs[..count], want[..], "n {n} stay {stay}");
+            }
+        }
     }
 
     /// Renders an upside-down symbol (2 pixels per module) as an image of identical rows.
