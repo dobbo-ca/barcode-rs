@@ -30,6 +30,12 @@ impl<'a> BitMatrix<'a> {
         self.height
     }
 
+    /// The words of row `y`: bit `x % 32` of word `x / 32` is pixel `x`. `y < height`, checked by
+    /// the caller, which sets no bit past the width.
+    pub(crate) fn row_mut(&mut self, y: usize) -> &mut [u32] {
+        &mut self.bits[y * self.words_per_row..][..self.words_per_row]
+    }
+
     /// Out-of-range coordinates read as light, so a detector that samples past an edge gets no
     /// panic.
     pub(crate) fn get(&self, x: usize, y: usize) -> bool {
