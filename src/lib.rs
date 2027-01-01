@@ -31,6 +31,7 @@
 mod binarize;
 mod bitmatrix;
 mod budget;
+mod charset;
 mod datamatrix;
 mod decode;
 mod error;

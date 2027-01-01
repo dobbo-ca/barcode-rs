@@ -3,6 +3,7 @@
 //! `DecodedBitStreamParser`, so the text matches what ZXing gives.
 
 use super::Decoded;
+use crate::charset::push_utf16be;
 
 struct Bits<'a> {
     data: &'a [u8],
@@ -54,12 +55,12 @@ impl Out {
 
     fn flush(&mut self) {
         let seg = &self.bytes[self.segment..];
-        // ponytail: UTF-8 (ECI 26) and ISO-8859-1 only; other ECIs read as ISO-8859-1. Add a
-        // table per character set when a caller needs one.
-        if self.eci == 26 {
-            self.text.push_str(&String::from_utf8_lossy(seg));
-        } else {
-            self.text.extend(seg.iter().map(|&b| char::from(b)));
+        // ponytail: UTF-8 (ECI 26), UTF-16BE (ECI 25) and ISO-8859-1 only; other ECIs read as
+        // ISO-8859-1. Add a table per character set when a caller needs one.
+        match self.eci {
+            26 => self.text.push_str(&String::from_utf8_lossy(seg)),
+            25 => push_utf16be(&mut self.text, seg),
+            _ => self.text.extend(seg.iter().map(|&b| char::from(b))),
         }
         self.segment = self.bytes.len();
     }
@@ -126,6 +127,9 @@ pub(super) fn decode(data: &[u8]) -> Option<Decoded> {
         upper = false;
     }
     if trailer {
+        // The macro trailer is not part of the message: it is ASCII under every ECI.
+        out.flush();
+        out.eci = 3;
         out.extend(b"\x1e\x04");
     }
     out.flush();
@@ -347,5 +351,14 @@ mod tests {
         assert_eq!(text(&[236, 66]), "[)>\x1e05\x1dA\x1e\x04");
         assert_eq!(text(&[237, 66, 129, 66]), "[)>\x1e06\x1dA\x1e\x04");
         assert!(decode(&[241, 0]).is_none());
+    }
+
+    #[test]
+    fn eci_25_reads_as_utf16be() {
+        // ECI 25, then 0 'H' 0 'i' as ASCII codewords (value + 1).
+        assert_eq!(text(&[241, 26, 1, b'H' + 1, 1, b'i' + 1]), "Hi");
+        // A macro trailer stays two characters.
+        let macro_05 = [236, 241, 26, 1, b'H' + 1];
+        assert_eq!(text(&macro_05), "[)>\x1e05\x1dH\x1e\x04");
     }
 }
