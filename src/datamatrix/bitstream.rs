@@ -1,6 +1,7 @@
 //! The data codewords of a symbol to message bytes and text: ISO/IEC 16022 5.2 (ASCII, C40,
 //! Text, X12, EDIFACT, Base 256), 5.4 (ECI), FNC1 and the 05/06 macros. Follows ZXing's
-//! `DecodedBitStreamParser`, so the text matches what ZXing gives.
+//! `DecodedBitStreamParser`, so the text matches what ZXing gives, except that FNC1 and the macro
+//! header and trailer do not take part in UTF-16BE units.
 
 use super::Decoded;
 use crate::charset::push_utf16be;
@@ -53,6 +54,15 @@ impl Out {
         self.bytes.extend_from_slice(b);
     }
 
+    /// Appends characters that stand for a function codeword (FNC1, a macro header or trailer): they
+    /// are ASCII under every ECI.
+    fn function(&mut self, b: &[u8]) {
+        self.flush();
+        self.bytes.extend_from_slice(b);
+        self.text.extend(b.iter().map(|&b| char::from(b)));
+        self.segment = self.bytes.len();
+    }
+
     fn flush(&mut self) {
         let seg = &self.bytes[self.segment..];
         // ponytail: UTF-8 (ECI 26), UTF-16BE (ECI 25) and ISO-8859-1 only; other ECIs read as
@@ -91,7 +101,7 @@ pub(super) fn decode(data: &[u8]) -> Option<Decoded> {
             }
             230 => c40_text(&mut bits, &mut out, false)?,
             231 => base256(&mut bits, &mut out)?,
-            232 => out.push(FNC1),
+            232 => out.function(&[FNC1]),
             // Structured append: the next three codewords are sequence and file ids.
             233 => {
                 for _ in 0..3 {
@@ -105,7 +115,7 @@ pub(super) fn decode(data: &[u8]) -> Option<Decoded> {
                 continue;
             }
             236 | 237 => {
-                out.extend(if c == 236 {
+                out.function(if c == 236 {
                     b"[)>\x1e05\x1d"
                 } else {
                     b"[)>\x1e06\x1d"
@@ -127,10 +137,7 @@ pub(super) fn decode(data: &[u8]) -> Option<Decoded> {
         upper = false;
     }
     if trailer {
-        // The macro trailer is not part of the message: it is ASCII under every ECI.
-        out.flush();
-        out.eci = 3;
-        out.extend(b"\x1e\x04");
+        out.function(b"\x1e\x04");
     }
     out.flush();
     Some(Decoded {
@@ -197,7 +204,11 @@ fn c40_text(bits: &mut Bits<'_>, out: &mut Out, text: bool) -> Option<()> {
                 }
                 0 => *basic.get(usize::from(v))?,
                 1 => v,
-                2 if v == 27 => FNC1,
+                2 if v == 27 && !upper => {
+                    out.function(&[FNC1]);
+                    continue;
+                }
+                // After an upper shift it is a plain high byte.                 2 if v == 27 => FNC1,
                 2 if v == 30 => {
                     upper = true;
                     continue;
@@ -360,5 +371,29 @@ mod tests {
         // A macro trailer stays two characters.
         let macro_05 = [236, 241, 26, 1, b'H' + 1];
         assert_eq!(text(&macro_05), "[)>\x1e05\x1dH\x1e\x04");
+    }
+
+    /// FNC1 and the macro header are one character each, whatever the character set, and do not shift
+    /// the UTF-16BE units after them.
+    #[test]
+    fn fnc1_and_macro_header_stay_ascii_under_eci_25() {
+        let fnc1 = decode(&[241, 26, 1, b'H' + 1, 232, 1, b'i' + 1]).unwrap();
+        assert_eq!(fnc1.text, "H\x1di");
+        assert_eq!(fnc1.bytes, [0, b'H', 0x1d, 0, b'i']);
+        let macro_05 = [241, 26, 236, 1, b'H' + 1];
+        assert_eq!(text(&macro_05), "[)>\x1e05\x1dH\x1e\x04");
+        // C40: shift 2 value 27 is FNC1, then shift 1 value 0 and 'H' (value 21).
+        let v = 1600 + 40 * 27 + 1;
+        let w = 40 * 21 + 1;
+        let c40 = [
+            241,
+            26,
+            230,
+            (v >> 8) as u8,
+            v as u8,
+            (w >> 8) as u8,
+            w as u8,
+        ];
+        assert_eq!(text(&c40), "\x1dH");
     }
 }

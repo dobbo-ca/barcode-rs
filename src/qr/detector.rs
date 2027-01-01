@@ -198,7 +198,8 @@ fn cross_check(
 /// scan.
 fn cross_check_diagonal(get: impl Fn(i32) -> bool, up: i32, down: i32, total: i32) -> bool {
     // Both arms of a centre that passed the other checks are about `total / 2` long. The reach allows
-    // eight times that for skew, and keeps dark diagonals from being walked to the image edge.
+    // eight times that for skew, and keeps dark diagonals from being walked to the image edge. An arm
+    // that passes it has no known length and fails.
     let reach = 4 * total;
     let (up, down) = (up.min(reach), down.min(reach));
     let mut c = [0i32; 5];
@@ -221,7 +222,7 @@ fn cross_check_diagonal(get: impl Fn(i32) -> bool, up: i32, down: i32, total: i3
         c[0] += 1;
         i += 1;
     }
-    if c[0] == 0 {
+    if c[0] == 0 || i > reach {
         return false;
     }
     i = 1;
@@ -240,7 +241,7 @@ fn cross_check_diagonal(get: impl Fn(i32) -> bool, up: i32, down: i32, total: i3
         c[4] += 1;
         i += 1;
     }
-    if c[4] == 0 {
+    if c[4] == 0 || i > reach {
         return false;
     }
     let total: i32 = c.iter().sum();
@@ -744,5 +745,20 @@ mod tests {
         let dark_below = |i| dark(i) && i != -2;
         assert!(!cross_check_diagonal(dark_below, 5000, 5000, total));
         assert!(reads.get() <= 10 * total, "{} reads", reads.get());
+    }
+
+    /// An outer arm that runs past the reach has no known length, so the centre is not a finder.
+    #[test]
+    fn diagonal_rejects_an_arm_cut_at_the_reach() {
+        let (edge, total) = (5000, 7);
+        // A dark centre, light rings, then dark arms: 9 pixels up, and from 19 to `end` down.
+        let arms = |end: i32| {
+            move |i: i32| {
+                (-26..=-18).contains(&i) || (-9..=10).contains(&i) || (19..=end).contains(&i)
+            }
+        };
+        assert!(cross_check_diagonal(arms(27), edge, edge, total));
+        assert!(!cross_check_diagonal(arms(edge), edge, edge, total));
+        assert!(!cross_check_diagonal(|i| arms(edge)(-i), edge, edge, total));
     }
 }
