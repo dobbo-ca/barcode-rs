@@ -1,6 +1,8 @@
 //! Data codewords to message bytes: text, byte and numeric compaction, ECI and the Macro PDF417
 //! control block. Follows ZXing's DecodedBitStreamParser so the text matches its output.
 
+use crate::charset::push_utf16be;
+
 const TEXT_LATCH: u16 = 900;
 const BYTE_LATCH: u16 = 901;
 const NUMERIC_LATCH: u16 = 902;
@@ -35,13 +37,7 @@ impl Message {
             let seg = self.bytes.get(start..at).unwrap_or_default();
             match eci {
                 26 => out.push_str(&String::from_utf8_lossy(seg)),
-                25 => out.extend(
-                    char::decode_utf16(
-                        seg.chunks(2)
-                            .map(|c| (u16::from(c[0]) << 8) | u16::from(*c.get(1).unwrap_or(&0))),
-                    )
-                    .map(|c| c.unwrap_or(char::REPLACEMENT_CHARACTER)),
-                ),
+                25 => push_utf16be(&mut out, seg),
                 _ => out.extend(seg.iter().map(|&b| char::from(b))),
             }
             start = at;

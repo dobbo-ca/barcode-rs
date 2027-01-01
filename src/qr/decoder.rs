@@ -5,6 +5,7 @@
 use super::sjis;
 use super::version::{self, Version};
 use crate::bitmatrix::BitMatrix;
+use crate::charset::push_utf16be;
 use crate::reed_solomon::QR;
 
 /// The most codewords a symbol holds (version 40).
@@ -206,6 +207,7 @@ enum Charset {
     Guess,
     Latin1,
     Utf8,
+    Utf16Be,
     ShiftJis,
 }
 
@@ -262,10 +264,12 @@ fn parse(data: &[u8], version: u8) -> Option<Message> {
             }
             7 => {
                 charset = match eci(&mut bits)? {
-                    1 | 3 | 27 | 170 => Charset::Latin1,
+                    25 => Charset::Utf16Be,
                     26 => Charset::Utf8,
                     20 => Charset::ShiftJis,
-                    0 | 2 | 4..=19 | 21..=25 | 28..=30 => Charset::Guess,
+                    // ponytail: the other character sets read as ISO-8859-1; add a table per set when a
+                    // caller needs one.
+                    0..=19 | 21..=24 | 27..=30 | 170 => Charset::Latin1,
                     _ => return None,
                 }
             }
@@ -420,6 +424,7 @@ fn append_bytes(text: &mut String, b: &[u8], charset: Charset) {
     match charset {
         Charset::Guess => append_bytes(text, b, guess(b)),
         Charset::Utf8 => text.push_str(&String::from_utf8_lossy(b)),
+        Charset::Utf16Be => push_utf16be(text, b),
         Charset::ShiftJis => sjis::decode(b, text),
         Charset::Latin1 => text.extend(b.iter().map(|&c| char::from(c))),
     }
@@ -596,5 +601,21 @@ mod tests {
         assert!(text(&[(6, 4), (0, 12)], 1).is_none());
         // Alphanumeric value 45 and up.
         assert!(text(&[(2, 4), (1, 9), (45, 6)], 1).is_none());
+    }
+
+    #[test]
+    fn eci_25_reads_as_utf16be() {
+        // ECI 25 (UTF-16BE): "Hi".
+        let mut utf16 = vec![(7, 4), (25, 8), (4, 4), (4, 8)];
+        utf16.extend([0, b'H', 0, b'i'].map(|b| (u32::from(b), 8)));
+        assert_eq!(text(&utf16, 1).as_deref(), Some("Hi"));
+    }
+
+    #[test]
+    fn unmapped_eci_reads_as_latin1() {
+        // ECI 7 (ISO-8859-5) has no table: ISO-8859-1, never Shift JIS katakana.
+        let mut cyrillic = vec![(7, 4), (7, 8), (4, 4), (3, 8)];
+        cyrillic.extend([0xB4, 0xB5, 0xB6].map(|b| (b, 8)));
+        assert_eq!(text(&cyrillic, 1).as_deref(), Some("\u{b4}\u{b5}\u{b6}"));
     }
 }
