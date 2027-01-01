@@ -139,13 +139,15 @@ fn cross_check(
     total: i32,
     slack: i32,
 ) -> Option<f32> {
+    // A centre run of `total` or more fails the ratio checks below, so stop there: without the bound
+    // an image of dark stripes walks a whole line per candidate.
     let mut c = [0i32; 5];
     let mut t = start;
-    while t >= 0 && get(t) {
+    while t >= 0 && get(t) && c[2] < total {
         c[2] += 1;
         t -= 1;
     }
-    if t < 0 {
+    if t < 0 || c[2] >= total {
         return None;
     }
     while t >= 0 && !get(t) && c[1] <= max_count {
@@ -163,11 +165,11 @@ fn cross_check(
         return None;
     }
     t = start + 1;
-    while t < limit && get(t) {
+    while t < limit && get(t) && c[2] < total {
         c[2] += 1;
         t += 1;
     }
-    if t == limit {
+    if t == limit || c[2] >= total {
         return None;
     }
     while t < limit && !get(t) && c[3] < max_count {
@@ -191,45 +193,50 @@ fn cross_check(
     cross(&c).then(|| center_from_end(&c, t))
 }
 
-fn cross_check_diagonal(img: &Image<'_>, cy: i32, cx: i32) -> bool {
+/// Cross-check along the diagonal: `get(i)` reads the pixel `i` steps down and right of the
+/// centre, `up` and `down` are the steps that stay in the image. `total` is the width from the row
+/// scan.
+fn cross_check_diagonal(get: impl Fn(i32) -> bool, up: i32, down: i32, total: i32) -> bool {
+    // Both arms of a centre that passed the other checks are about `total / 2` long. The reach allows
+    // eight times that for skew, and keeps dark diagonals from being walked to the image edge.
+    let reach = 4 * total;
+    let (up, down) = (up.min(reach), down.min(reach));
     let mut c = [0i32; 5];
     let mut i = 0;
-    let up = |i: i32| cy >= i && cx >= i;
-    while up(i) && img.get(cx - i, cy - i) {
+    while i <= up && get(-i) {
         c[2] += 1;
         i += 1;
     }
     if c[2] == 0 {
         return false;
     }
-    while up(i) && !img.get(cx - i, cy - i) {
+    while i <= up && !get(-i) {
         c[1] += 1;
         i += 1;
     }
     if c[1] == 0 {
         return false;
     }
-    while up(i) && img.get(cx - i, cy - i) {
+    while i <= up && get(-i) {
         c[0] += 1;
         i += 1;
     }
     if c[0] == 0 {
         return false;
     }
-    let down = |i: i32| cy + i < img.h && cx + i < img.w;
     i = 1;
-    while down(i) && img.get(cx + i, cy + i) {
+    while i <= down && get(i) {
         c[2] += 1;
         i += 1;
     }
-    while down(i) && !img.get(cx + i, cy + i) {
+    while i <= down && !get(i) {
         c[3] += 1;
         i += 1;
     }
     if c[3] == 0 {
         return false;
     }
-    while down(i) && img.get(cx + i, cy + i) {
+    while i <= down && get(i) {
         c[4] += 1;
         i += 1;
     }
@@ -260,7 +267,10 @@ fn handle_center(img: &Image<'_>, f: &mut Finders, c: &[i32; 5], y: i32, end: i3
     let Some(cx) = cross_check(|t| img.get(t, row), col, img.w, c[2], total, 1) else {
         return;
     };
-    if !cross_check_diagonal(img, cy as i32, cx as i32) {
+    let (dx, dy) = (cx as i32, cy as i32);
+    let up = dx.min(dy);
+    let down = (img.w - 1 - dx).min(img.h - 1 - dy);
+    if !cross_check_diagonal(|i| img.get(dx + i, dy + i), up, down, total) {
         return;
     }
     let size = total as f32 / 7.0;
@@ -698,6 +708,7 @@ pub(super) fn detect<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::Cell;
 
     #[test]
     fn order_finds_top_left_and_orientation() {
@@ -707,5 +718,31 @@ mod tests {
         for p in [[tl, tr, bl], [tr, bl, tl], [bl, tl, tr], [tr, tl, bl]] {
             assert_eq!(order(p), (bl, tl, tr));
         }
+    }
+
+    /// Stripes put a candidate on every sixth pixel of a row, so a cross-check that walks an
+    /// all-dark line to the image edge makes the finder search cubic.
+    #[test]
+    fn cross_checks_do_not_walk_a_dark_line_to_the_edge() {
+        let (reads, total) = (Cell::new(0), 7);
+        let dark = |_| {
+            reads.set(reads.get() + 1);
+            true
+        };
+        assert_eq!(cross_check(dark, 5000, 10_000, 3, total, 2), None);
+        assert!(reads.get() <= 2 * total, "{} reads", reads.get());
+        // The run is short above the start and long below it.
+        reads.set(0);
+        let dark_below = |t| dark(t) && t != 4997 && t != 4995;
+        assert_eq!(cross_check(dark_below, 5000, 10_000, 3, total, 2), None);
+        assert!(reads.get() <= 3 * total, "{} reads", reads.get());
+
+        reads.set(0);
+        assert!(!cross_check_diagonal(dark, 5000, 5000, total));
+        assert!(reads.get() <= 10 * total, "{} reads", reads.get());
+        reads.set(0);
+        let dark_below = |i| dark(i) && i != -2;
+        assert!(!cross_check_diagonal(dark_below, 5000, 5000, total));
+        assert!(reads.get() <= 10 * total, "{} reads", reads.get());
     }
 }
