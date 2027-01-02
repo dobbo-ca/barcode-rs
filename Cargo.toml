@@ -12,7 +12,7 @@ publish = false
 
 [dev-dependencies]
 # Test images only: the ZXing blackbox PNGs.
-png = { git = "https://github.com/dobbo-ca/png-rs", rev = "31aa8d98dc1b6c5c7c5fab8f94149095520a183a" }
+png = { git = "https://github.com/dobbo-ca/png-rs", rev = "212132b3b925299b1a405dd69f05ee02f30dd8bd" }
 
 # The blackbox tests decode hundreds of images: optimise the test build, keep overflow checks.
 [profile.test]
